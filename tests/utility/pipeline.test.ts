@@ -351,7 +351,7 @@ describe('VoicePipeline：bargeIn／stop／輪次結算', () => {
   })
 
   // 「結算後不重複發」的防線在 `TurnDetector.done`（見 `tests/utility/smart-turn.test.ts`），
-  // 這一层只負責轉發，所以不在這裡重測。
+  // 這一層只負責轉發，所以不在這裡重測。
 })
 
 // ── 降級 ──────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 /**
  * `src/main/voice/utility-bridge.ts` 的測試。
  *
- * 這一层 import electron 的 `utilityProcess`，所以用 `vi.mock('electron')` 換成假的：
+ * 這一層 import electron 的 `utilityProcess`，所以用 `vi.mock('electron')` 換成假的：
  * 不真的 fork 子程序、不載模型、不打網路，只驗三件事——
  * 訊息怎麼轉、一輪文字怎麼串、模式怎麼擋。
  */

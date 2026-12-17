@@ -24,7 +24,7 @@ function injectCsp(): Plugin {
 // electron-vite：main／preload 走 CJS（sandbox preload 不能用 ESM），renderer 走 vite。
 //
 // utility process 沒有獨立的建置目標（electron-vite 只認 main／preload／renderer），
-// 所以挂在 main 的 rollupOptions.input 上當第二個 entry：產出 `out/main/utility.js`，
+// 所以掛在 main 的 rollupOptions.input 上當第二個 entry：產出 `out/main/utility.js`，
 // 由 `utilityProcess.fork()` 指過去。它一樣是 CJS、一樣要 externalize 原生依賴。
 export default defineConfig({
   main: {

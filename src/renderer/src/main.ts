@@ -264,7 +264,7 @@ const capture = createAudioCapture({ port: ipcPort })
 
 void (async () => {
   try {
-    // 先起 utility process（模型載入非同步、不等待），再開麥；順序顛倒會丢掉前幾百毫秒。
+    // 先起 utility process（模型載入非同步、不等待），再開麥；順序顛倒會丟掉前幾百毫秒。
     await window.hermes.listen()
     await capture.start()
   } catch (error) {

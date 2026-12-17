@@ -82,7 +82,7 @@ describe('createCaptureBridge', () => {
     expect(bridge.pending()).toBe(0)
   })
 
-  it('多次请求各有自己的 requestId 與結果', async () => {
+  it('多次請求各有自己的 requestId 與結果', async () => {
     const { bridge, sent } = createHarness()
     const first = bridge.requestPng()
     const second = bridge.requestPng()
