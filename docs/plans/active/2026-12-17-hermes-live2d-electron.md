@@ -1,6 +1,6 @@
 # Hermes Live2D 桌面語音助手：Electron 全範圍實作
 
-狀態：**待確認（尚未實作）**。使用者 2026-12-17 已決定：用 Electron（Main Process 兼任本機後端），範圍以 [`docs/hermes_live2d.md`](../../hermes_live2d.md)（下稱「總體計畫」）為主、全部完成；網路改走 WireGuard；機密放 `.env`；TTS 由遠端主機合成後串流回傳；建 GitHub 公開 repo；其他（lint、測試工具、驗收門檻）照建議。使用者同日追加：TTS 改用同一台 Hermes 遠端主機上的 **irodori-tts**（OpenAI 相容 `/v1/audio/speech`，voice `rushia`）；語音標籤依 [`docs/guides/voice-tags.md`](../../guides/voice-tags.md)；之後會配置一個模型，**逐句把中文輸出轉成日文＋語音標籤**；呈現方式是**日文語音配中文聊天泡泡**，泡泡跟著語音同步跑出；Live2D 使用 Rushia 模型，已複製到 `models/live2d/Rushia/`（已 gitignore）。使用者同日再確認：cue 對應表照 §1.5 的建議；首音延遲**維持 1.5 秒**（§1.7）；翻譯／語音標籤模型由本專案接上，用 **OpenAI 相容 chat completions**，端點、金鑰、模型名放 `.env`，提示詞與前後處理輔助也由本專案撰寫（§1.4.1、附錄 A）。
+狀態：**待確認（尚未實作）**。使用者 2026-12-17 已決定：用 Electron（Main Process 兼任本機後端），範圍以 [`docs/hermes_live2d.md`](../../hermes_live2d.md)（下稱「總體計畫」）為主、全部完成；網路改走 WireGuard；機密放 `.env`；TTS 由遠端主機合成後串流回傳；建 GitHub 公開 repo；其他（lint、測試工具、驗收門檻）照建議。使用者同日追加：TTS 改用同一台 Hermes 遠端主機上的 **irodori-tts**（OpenAI 相容 `/v1/audio/speech`，voice `rushia`）；語音標籤依 [`docs/guides/voice-tags.md`](../../guides/voice-tags.md)；之後會配置一個模型，**逐句把中文輸出轉成日文＋語音標籤**；呈現方式是**日文語音配中文聊天泡泡**，泡泡跟著語音同步跑出；Live2D 使用 Rushia 模型，已複製到 `models/live2d/Rushia/`（已 gitignore）。使用者同日再確認：cue 對應表照 §1.5 的建議；首音延遲**維持 1.5 秒**（§1.7）；翻譯／語音標籤模型由本專案接上，用 **OpenAI 相容 chat completions**，端點、金鑰、模型名放 `.env`，提示詞與前後處理輔助也由本專案撰寫（§1.4.1、附錄 A）。使用者同日確認：句首缺語氣標籤時補 `[cheerful, animated]`；翻譯或 TTS 超過 8 秒就放棄那一句；提示詞要依上下文、用**潤羽るしあ的說話風格**產出帶語音標籤的日文。分工：**口頭禪、怎麼稱呼使用者這類角色內容由 Hermes 端負責**（寫在 Hermes 的中文輸出裡）；本機客戶端只負責**翻譯和把語音演好**，不加入角色內容。
 
 ## 0. 問題
 
@@ -79,11 +79,11 @@ Hermes message.delta（中文，口語軌）
 - **標籤校正器**（依 voice-tags §1、§3.3、§4、§9，純函式，有單元測試）：
   - 全形 `［］＜＞` 轉成半形；
   - 自由標籤轉小寫；
-  - 句首沒有語氣標籤時補上預設的 `[cheerful, animated]`（預設值待使用者確認）；
+  - 句首沒有語氣標籤時補上預設的 `[cheerful, animated]`（使用者確認）；
   - 範圍標籤只保留 7 個固定名稱，其他的移除；未配對的補上關閉標籤；
   - 移除 `[n]` 和巢狀括號。
 - **翻譯器**：見 §1.4.1。
-- **失敗退回**：翻譯或 TTS 失敗、逾時（**建議** 8 秒）時，這句不出聲，但中文泡泡照樣顯示，並跳到下一句。
+- **失敗退回**：翻譯或 TTS 失敗、逾時（8 秒，使用者確認）時，這句不出聲，但中文泡泡照樣顯示，並跳到下一句。
 - **模式**：「僅角色（氣泡文字）」或沒設 `TRANSLATE_*` 時，中文直接顯示，不等語音；「僅語音」照樣跑管線但不顯示泡泡。
 - **過場音**：800ms 沒有語音時，播 `assets/fillers/` 裡預先用 irodori-tts 合成好的日文短句（例如「えっと…ちょっと待ってね」），由 `scripts/gen-fillers` 產生。
 
@@ -117,7 +117,7 @@ Hermes message.delta（中文，口語軌）
 - 結果裡**沒有任何平假名或片假名時視為失敗**（防止模型原樣回傳中文），這句不出聲；
 - 通過後再交給標籤校正器。
 
-**提示詞**：`prompts/zh-to-ja-voice.md`，草稿見**附錄 A**，規則取自 `docs/guides/voice-tags.md` §1、§3、§4、§5、§7。日後 voice-tags 有更新，要同步修改這份提示詞。
+**提示詞**：`prompts/zh-to-ja-voice.md`，草稿見**附錄 A**，規則取自 `docs/guides/voice-tags.md` §1、§3、§4、§5、§7。口吻用潤羽るしあ的說話風格，由前文判斷當句情緒和語氣走向。日後 voice-tags 有更新，要同步修改這份提示詞。
 
 **評測工具**：
 - `tests/fixtures/translate-zh.jsonl`：20 句，涵蓋開心、擔心、調侃、驚訝、疑問、數字、英文詞、長句、只有標點；
@@ -204,7 +204,7 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
      → vitest：斷句器、播放排序、泡泡打字速度、失敗退回；真實環境跑 R7、R12，人工 H5、H6。
 7. **S7 Barge-in**：Main 端 `epoch_id` 狀態機。VAD 偵測到持續人聲 > 200ms 時 → `epoch+1`、清空 Renderer 播放、abort TTS、`POST /stop`、cue 切 `listening`；舊 epoch 的封包一律丟棄。→ vitest：狀態轉移與丟棄；R8
 8. **S8 Local MCP**：Main 內建 Streamable HTTP server（綁 `MCP_BIND_HOST`、Bearer、IP allowlist）；6 個工具（clipboard 讀寫、`open_url_or_app` 白名單、`capture_screen` 加 1 秒提示、`read_workspace_file` 防 path traversal、`notify`）；確認氣泡＋Hermes `approval.request` 串接。→ vitest：path traversal、白名單、驗證；R9
-9. **S9 Hermes 端設定**：`remote/hermes/` 放 `desktop-pet` profile 範本（SOUL 雙軌規範、停用遠端終端類 toolset、`mcp_servers` 範例），由使用者手動部署到遠端；本專案不直接改遠端。→ R10
+9. **S9 Hermes 端設定**：`remote/hermes/` 放 `desktop-pet` profile 範本（SOUL 雙軌規範、停用遠端終端類 toolset、`mcp_servers` 範例），由使用者手動部署到遠端；本專案不直接改遠端。角色設定（口頭禪、對使用者的稱呼等）由使用者在 Hermes 端維護，範本不定義這些內容。→ R10
 10. **S10 跨平台打包**：electron-builder 打包 mac dmg 和 Windows nsis；處理 Windows 透明殘影和高刷新率問題；macOS 權限提示。→ R11、H4
 11. **結案**：ADR（Electron 主程序兼後端、WireGuard、`.env` 機密、模型與授權資產不進 repo）；同步 ARCHITECTURE、flows、coding-style；計畫移到 `completed/`。
 
@@ -250,7 +250,7 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 | H4 Windows | 在 Windows 11 安裝 nsis 打包版並跑 R1、R7、H1 | 使用者回報 |
 | H5 日文語音與標籤 | 對話 5 輪，附上翻譯前後對照的 log | 標籤沒有被唸出來，情緒符合句意；使用者聽測決定 |
 | H6 泡泡同步 | 對話 5 輪 | 中文泡泡和日文語音的開始、結束時間大致對齊；使用者接受 |
-| H7 翻譯品質 | 看 R13 的表 | 日文意思忠實、口吻自然、每句的標籤符合當句情緒；使用者接受，或指定要改提示詞的哪些地方 |
+| H7 翻譯品質 | 看 R13 的表 | 日文意思忠實、聽起來像るしあ的口吻、每句的標籤符合當句情緒和前文走向；使用者接受，或指定要改提示詞的哪些地方 |
 
 ### 3.4 不在本次範圍
 
@@ -280,23 +280,30 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 
 ## 附錄 A：翻譯提示詞草稿（`prompts/zh-to-ja-voice.md`）
 
-> S6a 會依 R13／H7 的結果修改後定稿。口吻設定（第 2 條）可以依你要的角色感覺調整。
+> S6a 會依 R13／H7 的結果修改後定稿。口頭禪、稱呼等角色內容由 Hermes 端決定，這份提示詞只負責翻譯和語音演出，原句有什麼就照原意轉成日文。
 
 ````markdown
-你是語音演出的翻譯助手。把「本句」的繁體中文轉成**一行日文台詞**，並加上 Irodori-TTS 的語音標籤，讓語音合成能唸出符合情緒的日文。
+你是語音演出的翻譯助手。把「本句」的繁體中文，用**潤羽るしあ**的說話風格轉成**一行日文台詞**，並加上 Irodori-TTS 的語音標籤，讓語音合成能唸出符合情緒的日文。
+
+## 角色口吻（潤羽るしあ）
+- 第一人稱用「るしあ」。
+- 可愛、有精神的女孩子口語，用常體（タメ口）；會撒嬌、會鬧彆扭，偶爾調侃對方。被誇獎或被戳中時會害羞、慌張。
+- 情緒起伏明顯：開心時很雀躍，不滿時會嘟嘴抱怨，擔心時語氣變軟。
+- 原句裡的口頭禪、對使用者的稱呼，照原意轉成日文並保留；**原句沒有的口頭禪或稱呼，一律不要自己加**。
+- 角色口吻只改變說法（語尾、語氣、語感），不可以改變本句的意思，也不可以加入原句沒有的內容。
 
 ## 輸出格式
 只輸出一行：日文台詞＋標籤。不要引號、不要解釋、不要羅馬拼音、不要中文、不要程式碼框。
 
 ## 規則
 1. 忠實傳達本句的意思，不要增加新資訊，也不要省略重點；長度大致和原句相當。
-2. 口吻：親近、活潑的女孩子口語，用常體（タメ口），自然、不生硬。
+2. 用「角色口吻」一節的風格說話，自然、不生硬。
 3. 句首一定要放一個語氣標籤：方括號內 2～3 個英文小寫描述，用逗號分隔，例如 `[cheerful, playful]`、`[shy, hesitant]`。
 4. 事件標籤（呼吸、笑、嘆氣、停頓、倒抽氣）放在聲音該出現的位置：句首、句尾，或「、」「…」「。」之後，絕對不要放在一個詞的中間。每句 0～2 個。
 5. 要發出笑聲或嘆氣聲時用事件標籤（`[soft breathy giggle]`、`[soft sigh]`），不要寫成「ふふっ」「はぁ」，除非真的要唸出這些字。
 6. 範圍標籤只能用這 7 個：`<soft>` `<whisper>` `<slow>` `<fast>` `<forceful>` `<emphasis>` `<stress>`，一定要成對關閉。強調一個詞時優先用 `<emphasis>`。不確定就不要用。
 7. 標籤一律用半形括號和英文小寫；方括號不能巢狀；不要寫 `[n]`。
-8. 依本句的情緒選標籤；情緒提示不是「無」時，以它為主。和前文情緒不同就換標籤，相同時可以沿用相近的描述。
+8. 依本句的情緒和前文的情緒走向選標籤；情緒提示不是「無」時，以它為主。和前文情緒不同就換標籤，相同時可以沿用相近的描述；語氣的轉折（例如先鬧彆扭再害羞）要用不同的標籤表現出來。
 9. 數字改成日文的自然唸法；英文詞保留，或改成常見的片假名；網址、檔案路徑、程式碼一律省略。
 10. 優先使用常見、可靠的描述：
     - 語氣：cheerful, playful, teasing, gentle, calm, shy, hesitant, flustered, serious, worried, excited, pouty, playfully smug, gently teasing, mildly surprised, cutesy
@@ -304,7 +311,7 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 
 ## 範例
 情緒提示：無｜本句：好啦好啦，我幫你查一下。
-→ [cheerful, playful]はいはい、[brief pause]ちょっと調べてみるね。
+→ [cheerful, playful]はいはい、[brief pause]るしあがちょっと調べてみるね。
 
 情緒提示：worried｜本句：咦？檔案好像不見了……
 → [quick startled gasp][worried, hesitant]あれ?ファイル、なくなっちゃったかも……
@@ -314,6 +321,9 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 
 情緒提示：teasing｜本句：你又熬夜了對吧？
 → [playfully smug, teasing]また夜更かししたでしょ?[soft breathy giggle]
+
+情緒提示：無｜前文：你又熬夜了對吧？ → [playfully smug, teasing]また夜更かししたでしょ?[soft breathy giggle]｜本句：……不過，我也有點擔心你啦。
+→ [soft sigh][shy, pouty]……でも、ちょっとだけ心配なんだからね。
 
 情緒提示：無｜本句：嗯……讓我想一下。
 → [soft thinking hum][calm, thoughtful]うーん……[brief pause]ちょっと考えさせて。
