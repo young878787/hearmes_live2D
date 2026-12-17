@@ -24,7 +24,7 @@ import {
   TURN_PROBE_SILENCE_MS
 } from './constants'
 import { FEATURE_LENGTH, N_MELS, NUM_FRAMES, computeLogMelFeatures } from './mel'
-import type { TurnEndReason } from './protocol'
+import type { TurnEndReason } from '@shared/utility-protocol'
 
 /** 時鐘注入點；預設用 `Date.now`，測試會換成可控制的序列。 */
 export type Clock = () => number

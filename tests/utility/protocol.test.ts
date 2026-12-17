@@ -6,7 +6,7 @@ import {
   isOutboundMessage,
   readPcmChunk,
   samplesToMs
-} from '../../src/utility/protocol'
+} from '../../src/shared/utility-protocol'
 
 /**
  * 協議是跨 process 的邊界，所以這裡的重點是「壞資料進來會怎樣」：

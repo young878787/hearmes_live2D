@@ -56,3 +56,17 @@ export const MODE_LABELS: Record<AppMode, string> = {
 
 /** 托盤選單的顯示順序。 */
 export const MODE_ORDER: AppMode[] = ['full', 'visual', 'voice', 'muted']
+
+// ── 收音管線（Renderer → utility 的 PCM 契約）────────────────────────────
+//
+// 這三個常數住在 shared 而不是 `src/utility/constants.ts`：Renderer 也要用
+// （送出 PCM 塊），但依賴方向不允許 renderer import utility。正本只有一份。
+
+/** 全管線統一取樣率：VAD、ASR、Smart Turn 的模型輸入都是 16k mono。 */
+export const SAMPLE_RATE = 16_000
+
+/** 一次從 MessagePort 送進 utility 的 PCM 塊長（取樣數）。1600 = 100ms。 */
+export const PCM_CHUNK_SAMPLES = 1_600
+
+/** PCM 塊的型別標記：Float32、單聲道、[-1, 1]。 */
+export const PCM_FLOAT32 = true

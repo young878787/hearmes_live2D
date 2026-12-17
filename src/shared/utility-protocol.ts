@@ -5,11 +5,9 @@
  *   Renderer（`src/renderer/audio/capture.ts`）→ utility：`start` / `pcm` / `barge-in` / `stop`
  *   utility → Renderer：`ready` / `error` / `speech:*` / `asr:*` / `turn:*` / `metrics`
  *
- * ⚠️ 這份契約的「正本」在這裡，但 **Renderer 不得 import `src/utility/**`**
- * （ARCHITECTURE.md：依賴方向只允許 renderer → shared）。所以 `capture.ts` 只送出
- * `{ type: 'pcm', samples }` 這個最小形狀、用本檔型別的結構子集，不 cross-import。
- * 若要把契約收斂成單一正本，應整份搬到 `src/shared/`（該目錄對本次任務唯讀，
- * 已在交付報告裡列為待辦）。
+ * 這份契約是**單一正本**，放在 `src/shared/`：Renderer、Main 與 utility 三邊都 import 同一份，
+ * 不會走鐘（ARCHITECTURE.md 的依賴方向只允許 renderer → shared，所以不能放在 `src/utility/`）。
+ * 取樣率與 PCM 塊長也在 `@shared/constants`，Renderer 不必再自己定義一遍。
  *
  * 設計原則：
  *   - 純型別＋純函式，不 import electron、不打網路、不讀檔，才能被 `tests/` 直接測。

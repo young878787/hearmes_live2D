@@ -23,7 +23,7 @@
 import { SAMPLE_RATE } from './constants'
 import { WINDOW_SAMPLES } from './mel'
 import type { AsrDecodeResult, AsrStats } from './asr'
-import type { OutboundMessage } from './protocol'
+import type { OutboundMessage } from '@shared/utility-protocol'
 import type { SlidingTail, TurnDetector, TurnEvent } from './smart-turn'
 import type { VadSegment } from './vad'
 

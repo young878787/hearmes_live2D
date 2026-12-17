@@ -8,14 +8,9 @@
 
 import { join } from 'node:path'
 
-/** 全管線統一取樣率：VAD、ASR、Smart Turn 的模型輸入都是 16k mono。 */
-export const SAMPLE_RATE = 16_000
-
-/** 一次從 MessagePort 送進 utility 的 PCM 塊長（取樣數）。1600 = 100ms。 */
-export const PCM_CHUNK_SAMPLES = 1_600
-
-/** PCM 塊的型別標記：Float32、單聲道、[-1, 1]。 */
-export const PCM_FLOAT32 = true
+// 取樣率與 PCM 塊長的正本在 `@shared/constants`（Renderer 也要用，依賴方向不允許
+// renderer import utility），這裡重新匯出，讓 utility 內的 import 不用改。
+export { PCM_CHUNK_SAMPLES, PCM_FLOAT32, SAMPLE_RATE } from '@shared/constants'
 
 // ── Silero VAD（總體計畫 §2.1 第 2 階段）───────────────────────────────
 

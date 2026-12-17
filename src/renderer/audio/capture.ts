@@ -19,23 +19,14 @@
  *      弱化「Renderer 不得 import main」這類邊界檢查。
  *   2. `tests/audio/` 在 vitest 的 node 環境跑，注入假 host 才能測純邏輯。
  *
- * ⚠️ 本檔不得 import `src/utility/**`（ARCHITECTURE：依賴方向只有 renderer → shared）。
- * 所以送出的訊息形狀是 `src/utility/protocol.ts` 的**結構子集**，兩份定義要同步；
- * 正收斂做法是把協議搬去 `src/shared/`，已列在交付報告的待辦。
+ * 通訊契約的正本是 `@shared/utility-protocol`（Renderer、utility、Main 三邊共用同一份）。
  */
 
-/**
- * 全管線取樣率。
- *
- * ⚠️ 這是在本檔**重複定義**的：正本在 `src/utility/constants.ts` 的 `SAMPLE_RATE`，
- * 但 Renderer 不得 import `src/utility/**`（ARCHITECTURE 依賴方向），
- * 而 `src/shared/constants.ts` 本次任務唯讀、沒有這個常數。
- * 收斂做法見交付報告：把取樣率與 PCM 塊長搬去 `src/shared/`。
- */
-export const SAMPLE_RATE = 16_000
+import { PCM_CHUNK_SAMPLES, SAMPLE_RATE } from '@shared/constants'
 
-/** 一次送出的取樣數（100ms @16k）。必須與 utility 端的 PCM_CHUNK_SAMPLES 一致。 */
-export const CHUNK_SAMPLES = 1_600
+// 取樣率與 PCM 塊長的正本在 `@shared/constants`，這裡用本檔慣用的短名重新匯出。
+export const CHUNK_SAMPLES = PCM_CHUNK_SAMPLES
+export { SAMPLE_RATE }
 
 /** Worklet 的注冊名稱；Main thread 端用同一個名字建節點。 */
 export const WORKLET_NAME = 'hermes-pcm'
