@@ -79,13 +79,14 @@ describe('buildTranslateMessages', () => {
 })
 
 describe('buildTranslateBody', () => {
-  it('參數固定：temperature 0.6、max_tokens 200、不串流', () => {
+  it('參數固定：temperature 0.6、max_tokens 200、關推理、不串流', () => {
     const messages = buildTranslateMessages(SYSTEM_PROMPT, '本句', { emotion: null, previous: [] })
     expect(buildTranslateBody('model-x', messages)).toEqual({
       model: 'model-x',
       messages,
       temperature: 0.6,
       max_tokens: 200,
+      reasoning_effort: 'none',
       stream: false
     })
   })
@@ -121,11 +122,13 @@ describe('createTranslator：請求格式', () => {
       messages: Array<{ role: string; content: string }>
       temperature: number
       max_tokens: number
+      reasoning_effort: string
       stream: boolean
     }
     expect(body.model).toBe('qwen-translate')
     expect(body.temperature).toBe(0.6)
     expect(body.max_tokens).toBe(200)
+    expect(body.reasoning_effort).toBe('none')
     expect(body.stream).toBe(false)
     expect(body.messages[0]).toEqual({ role: 'system', content: SYSTEM_PROMPT })
     expect(body.messages[1].content).toContain('情緒提示：happy')

@@ -91,7 +91,7 @@ Hermes message.delta（中文，口語軌）
 
 **Client**（Main，`src/main/voice/translator.ts`）：
 - `POST {TRANSLATE_BASE_URL}/chat/completions`，帶 `Authorization: Bearer {TRANSLATE_API_KEY}`。
-- body：`{model, messages, temperature: 0.6, max_tokens: 200, stream: false}`。
+- body：`{model, messages, temperature: 0.6, max_tokens: 200, reasoning_effort: "none", stream: false}`。`reasoning_effort: "none"` 為 2026-12-17 實機驗證後使用者同意加上：推理模型會把 200 token 額度全花在推理，`content` 變成 null，翻譯 100% 失敗。
 - 一句一個請求，逾時就放棄這句，這句不出聲（逾時秒數見下方「失敗退回」）。
 - 用 keep-alive 連線重用，省掉每句重新建連線的時間。
 - `messages`：
@@ -169,7 +169,7 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 3. **翻譯不等 Hermes 講完**：第一句一切出來就送翻譯，Hermes 的串流繼續進行。
 4. **連線預熱**：App 啟動時，以及閒置超過 5 分鐘後，先對 irodori-tts 送一句極短的合成請求，結果丟棄，讓 GPU 保持在熱的狀態，也把翻譯端點的連線先建好。
 5. **keep-alive 連線重用**：Hermes、翻譯端點、irodori 都重用連線。
-6. **翻譯參數**：`max_tokens: 200`、不串流、system prompt 固定不變（方便快取）。
+6. **翻譯參數**：`max_tokens: 200`、`reasoning_effort: "none"`（關推理，見 §1.4.1）、不串流、system prompt 固定不變（方便快取）。
 7. **wav 直接解碼**：Renderer 用 `decodeAudioData` 解碼後立刻送進 RingBuffer。
 
 **不在我方控制範圍**：(a) Hermes 首字延遲、(c) 翻譯模型速度、(d) irodori 的 GPU 速度。如果 R7 量出來超過 1.5 秒，**不會自行放寬門檻**：回報各段耗時，並提出可選的做法（例如換更快的翻譯模型、讓 irodori 支援串流），由使用者決定。

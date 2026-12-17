@@ -3,7 +3,7 @@
  * 在 Main Process 執行（紅線：Renderer 不打網路）；不 import electron。
  *
  * - `POST {TRANSLATE_BASE_URL}/chat/completions`，`Authorization: Bearer <key>`（key 為 null 時不送這個 header）。
- * - body：`{ model, messages, temperature: 0.6, max_tokens: 200, stream: false }`。
+ * - body：`{ model, messages, temperature: 0.6, max_tokens: 200, reasoning_effort: 'none', stream: false }`。
  * - messages：第 1 則 system 是 prompts/zh-to-ja-voice.md 全文（固定不變，方便 prefix cache）；
  *   第 2 則 user 依 §1.4.1 模板（情緒提示／前文最多 3 句「中文 → 日文」／本句）。
  * - 逾時用 TRANSLATE_TIMEOUT_MS，逾時就放棄這句（拋錯，由管線退回「只顯示泡泡」）。
@@ -28,6 +28,13 @@ export interface ChatCompletionRequestBody {
   messages: ChatMessage[]
   temperature: number
   max_tokens: number
+  /**
+   * 關掉推理：推理模型會先把 `max_tokens` 花在 `reasoning_content`，
+   * 200 的額度用完時 `content` 變成 null（實機驗證時翻譯 100% 失敗就是這樣）。
+   * 用 OpenAI 相容的標準欄位而不是 vLLM 專有的 `chat_template_kwargs`；
+   * 換到不認得 `'none'` 的端點時會回 400，由既有的失敗退回處理。
+   */
+  reasoning_effort: 'none'
   stream: boolean
 }
 
@@ -90,9 +97,9 @@ export function buildTranslateMessages(
   ]
 }
 
-/** 組成請求 body（參數固定：temperature 0.6、max_tokens 200、不串流，見 §1.7 手段 6）。 */
+/** 組成請求 body（參數固定：temperature 0.6、max_tokens 200、關推理、不串流，見 §1.7 手段 6）。 */
 export function buildTranslateBody(model: string, messages: ChatMessage[]): ChatCompletionRequestBody {
-  return { model, messages, temperature: 0.6, max_tokens: 200, stream: false }
+  return { model, messages, temperature: 0.6, max_tokens: 200, reasoning_effort: 'none', stream: false }
 }
 
 /** 從 chat completions 回應取內容；沒有內容就拋錯（空回應視同失敗）。 */
