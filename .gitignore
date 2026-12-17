@@ -1,0 +1,22 @@
+# 依賴與建置產物
+node_modules/
+dist/
+out/
+release/
+
+# 機密（只提交 .env.example）
+.env
+.env.*
+!.env.example
+
+# 第三方授權資產（以下載腳本取得，不進 repo）
+vendor/cubism/
+models/asr/
+models/vad/
+models/smart-turn/
+
+# 系統／編輯器
+.DS_Store
+Thumbs.db
+*.log
+models/live2d/

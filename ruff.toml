@@ -1,0 +1,3 @@
+# Ruff：通用設定在 ruff.base.toml（由個人工具箱同步，勿直接改）；本檔只放本專案的排除與例外。
+# 版本鎖定：本機與 CI 都在 repo 根目錄執行 `uvx ruff@0.17.5 check .`。放寬設定等同改決策。
+extend = "ruff.base.toml"

@@ -1,0 +1,9 @@
+# ast-grep 規則。在 repo 根目錄執行，版本鎖定：
+#   uvx --from ast-grep-cli@0.51.2 ast-grep test    # rule-tests/ 的合規／違規案例
+#   uvx --from ast-grep-cli@0.51.2 ast-grep scan    # 掃描整個 repo
+# rules/ 裡列在 lint-sync.sha256 的是個人工具箱同步的通用規則（勿直接改）；專案自己的規則直接放 rules/，
+# 和通用規則同 id 時以專案版為準（同步時會略過該通用規則）。
+ruleDirs:
+  - rules
+testConfigs:
+  - testDir: rule-tests
