@@ -35,10 +35,10 @@ const electronMock = vi.hoisted(() => {
       this.killed = true
     }
 
-    /** 測試用：模擬子程序送出一封訊息（對應 `process.parentPort` 的 `'message'`）。 */
-    deliver(data: unknown): void {
+    /** 測試用：模擬子程序送出一封訊息（Electron 直接把訊息本體當 payload，沒有 `.data`）。 */
+    deliver(message: unknown): void {
       for (const listener of this.listeners.get('message') ?? []) {
-        (listener as (arg: { data: unknown }) => void)({ data })
+        (listener as (arg: unknown) => void)(message)
       }
     }
 
@@ -102,10 +102,10 @@ function createHarness(mode: AppMode = 'full') {
   })
 
   /** 送訊息給「子程序」，等同 utility 的 `process.parentPort.postMessage()`。 */
-  const deliver = (data: unknown): void => {
+  const deliver = (message: unknown): void => {
     const child = electronMock.state.children.at(-1)
     if (child === undefined) throw new Error('尚未 start()，沒有子程序可以送訊息')
-    child.deliver(data)
+    child.deliver(message)
   }
 
   return { bridge, sent, submitted, interrupted, deliver }
@@ -318,6 +318,15 @@ describe('utility bridge', () => {
     bridge.start()
     deliver({ type: 'error', stage: 'asr', message: '找不到 ASR 模型', fatal: false })
     expect(sent).toEqual([{ event: 'app:error', payload: { message: '語音引擎（asr）：找不到 ASR 模型' } }])
+  })
+
+  it('message 事件的 payload 就是訊息本體，不拆 .data', () => {
+    const { bridge, sent, deliver } = createHarness()
+    bridge.start()
+    // Electron 45 實測：UtilityProcess 直接把訊息本體當 'message' 的 payload。
+    // 多拆一層 `.data` 會讓 ready／error／asr:* 全部無聲消失（log 只剩 "undefined"）。
+    deliver({ type: 'asr:partial', text: '你好', segment: 0 })
+    expect(lastAsr(sent)).toEqual({ text: '你好', final: false })
   })
 
   it('持續人聲觸發 Barge-in，但不動收音狀態', () => {

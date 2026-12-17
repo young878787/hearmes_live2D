@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { VAD_THRESHOLD, VAD_WINDOW_SAMPLES } from '../../src/utility/constants'
-import { VadWindowAccumulator, buildVadConfig, describeError } from '../../src/utility/vad'
+import { VadWindowAccumulator, buildVadConfig, describeError, pickVadConstructor } from '../../src/utility/vad'
 
 /**
  * `VadWindowAccumulator` 是 S4 裡少數能脫離原生 addon 測試的部分，
@@ -119,5 +119,37 @@ describe('describeError', () => {
   it('非 Error 也轉成字串', () => {
     expect(describeError('炸了')).toBe('炸了')
     expect(describeError(42)).toBe('42')
+  })
+})
+
+/**
+ * `sherpa-onnx-node` 是 CJS，Node 的 named-export 分析只認出物件字面量的第一個鍵：
+ * 實測命名空間是 `{ OnlineRecognizer, default, module.exports }`，`mod.Vad` 是 undefined。
+ * 只讀 named export 會讓 VAD 無聲失效（實機跑過才會看到 `mod.Vad is not a constructor`）。
+ */
+describe('pickVadConstructor', () => {
+  class FakeVad {}
+
+  it('named export 有就用它', () => {
+    expect(pickVadConstructor({ Vad: FakeVad })).toBe(FakeVad)
+  })
+
+  it('named export 沒有就退到 default（sherpa-onnx-node 的實際形狀）', () => {
+    const namespace = { OnlineRecognizer: class {}, default: { Vad: FakeVad, OnlineRecognizer: class {} } }
+    expect(pickVadConstructor(namespace)).toBe(FakeVad)
+  })
+
+  it('兩邊都沒有就回 null，讓呼叫端降級而不是 throw', () => {
+    expect(pickVadConstructor({ OnlineRecognizer: class {} })).toBeNull()
+    expect(pickVadConstructor({ default: {} })).toBeNull()
+  })
+
+  it('Vad 不是函式時也不算數', () => {
+    expect(pickVadConstructor({ Vad: undefined, default: { Vad: 'Vad' } })).toBeNull()
+  })
+
+  it('非物件輸入回 null', () => {
+    expect(pickVadConstructor(null)).toBeNull()
+    expect(pickVadConstructor('sherpa')).toBeNull()
   })
 })

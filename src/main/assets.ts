@@ -52,12 +52,20 @@ export function registerAssetScheme(): void {
 }
 
 /**
- * 計算資產根目錄：打包後讀 `process.resourcesPath`，開發時讀專案根目錄。
- * electron-vite 的 `out/main/index.js` 在 `<root>/out/main`，所以往上三層就是根目錄。
+ * dev 時從 Main 的輸出目錄算出專案根目錄。純函式，方便離線測試。
+ *
+ * electron-vite 把 Main 建到 `<root>/out/main`，所以**往上兩層**才是根目錄
+ * （`out/main` → `out` → `<root>`）。多一層會跳到 repo 的上一層資料夾，
+ * 之後 `prompts/`、`vendor/`、`models/` 全部找不到。
  */
+export function projectRootFromMainDir(mainDir: string): string {
+  return path.resolve(mainDir, '../..')
+}
+
+/** 計算資產根目錄：打包後讀 `process.resourcesPath`，開發時讀專案根目錄。 */
 function resolveRoot(): string {
   if (app.isPackaged) return process.resourcesPath
-  return path.resolve(__dirname, '../../..')
+  return projectRootFromMainDir(__dirname)
 }
 
 /**

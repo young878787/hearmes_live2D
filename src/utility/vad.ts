@@ -100,6 +100,28 @@ export function buildVadConfig(modelPath: string, overrides: Partial<VadConfig> 
 /** `loadSherpaVad` 的結果：要麼給實例，要麼給「為什麼沒有」。 */
 export type VadLoadResult = { ok: true; vad: Vad } | { ok: false; reason: string }
 
+/** `new Vad(config, bufferSizeInSeconds)` 的建構子型別。 */
+type VadConstructor = new (config: VadConfig, bufferSizeInSeconds: number) => Vad
+
+/**
+ * 從 `sherpa-onnx-node` 的模組命名空間取出 `Vad` 建構子。純函式，方便離線測試。
+ *
+ * 這個套件是 CJS，而 Node 的 named-export 分析只認出物件字面量的**第一個鍵**
+ * （實測命名空間只有 `OnlineRecognizer`、`default`、`module.exports`），
+ * 所以 `mod.Vad` 是 undefined、完整的 `module.exports` 在 `mod.default`。
+ * 兩個位置都查：上游改匯出順序或換打包方式時就不會無聲壞掉。
+ */
+export function pickVadConstructor(mod: unknown): VadConstructor | null {
+  if (mod === null || typeof mod !== 'object') return null
+  const namespace = mod as Record<string, unknown>
+  for (const source of [namespace, namespace['default']]) {
+    if (source === null || typeof source !== 'object') continue
+    const candidate = (source as Record<string, unknown>)['Vad']
+    if (typeof candidate === 'function') return candidate as VadConstructor
+  }
+  return null
+}
+
 /**
  * 嘗試載入 sherpa-onnx 的 VAD。
  *
@@ -110,15 +132,18 @@ export type VadLoadResult = { ok: true; vad: Vad } | { ok: false; reason: string
  * 兩種情況都要能降級成「沒有 VAD」，讓 utility process 活著、把錯誤報給 Main。
  */
 export async function loadSherpaVad(modelPath: string): Promise<VadLoadResult> {
-  type SherpaModule = { Vad: new (config: VadConfig, bufferSizeInSeconds: number) => Vad }
-  let mod: SherpaModule
+  let mod: unknown
   try {
-    mod = (await import('sherpa-onnx-node')) as unknown as SherpaModule
+    mod = await import('sherpa-onnx-node')
   } catch (err) {
     return { ok: false, reason: `載入 sherpa-onnx-node 失敗：${describeError(err)}` }
   }
+  const VadCtor = pickVadConstructor(mod)
+  if (VadCtor === null) {
+    return { ok: false, reason: 'sherpa-onnx-node 找不到 Vad 建構子（named export 與 default 都沒有）' }
+  }
   try {
-    return { ok: true, vad: new mod.Vad(buildVadConfig(modelPath), VAD_BUFFER_SECONDS) }
+    return { ok: true, vad: new VadCtor(buildVadConfig(modelPath), VAD_BUFFER_SECONDS) }
   } catch (err) {
     return { ok: false, reason: `建立 VAD 失敗（模型 ${modelPath}）：${describeError(err)}` }
   }

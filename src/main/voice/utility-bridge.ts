@@ -276,7 +276,9 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
         // utility 是本機子程序、不是 Renderer，不違反「機密只有 Main 可讀」。
         env: { ...process.env, [MODELS_ROOT_ENV]: modelsRoot }
       })
-      forked.on('message', (message: { data?: unknown }) => handleMessage(message?.data))
+      // Electron 45 實測：`UtilityProcess` 的 'message' 事件直接把訊息本體當 payload
+      // （沒有 Node `child_process`／`MessagePortMain` 的 `{ data }` 包裹），所以不能再拆一層。
+      forked.on('message', (message: unknown) => handleMessage(message))
       forked.on('error', (type: string, location: string) => {
         log.error('語音引擎致命錯誤', { type, location })
         hub.send('app:error', { message: `語音引擎當掉：${type}` })

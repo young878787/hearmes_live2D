@@ -40,7 +40,6 @@ interface NodePortLike {
   off(event: 'message', listener: (event: { data: unknown }) => void): void
   postMessage(message: unknown): void
   start(): void
-  close(): void
 }
 
 /** 模型檔的解析結果：有就給路徑，沒有就讓對應階段降級。 */
@@ -202,7 +201,8 @@ export async function startUtility(
   return () => {
     clearInterval(timer)
     port.off('message', onMessage)
-    port.close()
+    // 沒有 `port.close()`：Electron 45 的 `ParentPort` 只有 on／off／postMessage／start
+    // （實測呼叫 `close()` 會丟 TypeError）；utility process 結束時連線自然收回。
   }
 }
 
