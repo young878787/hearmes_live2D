@@ -44,7 +44,7 @@ Hermes SSE（中文串流）
 - **機密**：只在 `.env`，只有 Main 讀；Renderer 透過 `contextBridge` 的白名單方法（`src/shared/ipc.ts` 的 `HermesApi`）間接使用。
 - **Renderer 輸入**：IPC 參數在 `src/main/ipc.ts` 一律驗證（型別、長度、枚舉）。
 - **本機 MCP**：只綁本機 wg IP、Bearer token、IP allowlist；`local_read_workspace_file` 限制在 `WORKSPACE_DIR` 內並防 path traversal。
-- **模型與授權資產**：`models/`、`vendor/cubism/` 不進版控，由 `scripts/fetch-assets` 下載。
+- **模型與授權資產**：`models/`、`vendor/cubism/` 不進版控，由 `scripts/fetch-assets` 下載。Renderer 透過 Main 註冊的 `asset://` 協定讀取（`src/main/assets.ts`），只有 `vendor/`、`models/`、`assets/` 三個資料夾讀得到，`.env` 與原始碼不在範圍內。
 
 ## 关键决策
 

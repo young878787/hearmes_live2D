@@ -39,7 +39,7 @@ bash ../Rushia_on/scripts/lint.sh hearmes_live2D   # L2：lint 全套（commit �
 ## 紅線（細節見 coding-style.md，理由見 ADR；〔擋：…〕是違反時會擋下的檢查）
 
 1. 機密（Hermes key、TTS key、MCP token、翻譯 key）只在 `.env`，只有 Main Process 可讀；Renderer 一律拿不到。〔擋：人工review＋`src/renderer/**` 不得 import `src/main/**`〕
-2. Renderer 不打任何網路：所有 HTTP（Hermes、翻譯、TTS、MCP client）都在 Main。〔擋：CSP `connect-src 'self'`，見 `src/shared/csp.ts`〕
+2. Renderer 不打任何網路：所有 HTTP（Hermes、翻譯、TTS、MCP client）都在 Main。〔擋：CSP `connect-src 'self' asset:`，見 `src/shared/csp.ts`〕`asset:` 是 Main 註冊的本機檔案協定（`src/main/assets.ts`，只開放 `vendor/`、`models/`、`assets/` 三個資料夾），不是網路。
 3. ONNX 推論（VAD、ASR、Smart Turn）只能在 utility process，不得進 Renderer 或 Main thread。〔擋：人工review〕
 4. 網路請求一律有逾時；翻譯與 TTS 超過 8 秒就放棄那一句，泡泡照樣顯示。〔擋：`tests/voice/**`〕
 5. `.env`、`models/`、`vendor/cubism/`、Live2D 模型不得進版控。〔擋：`git ls-files` 檢查，見計畫 V6〕

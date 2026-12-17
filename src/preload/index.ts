@@ -22,8 +22,10 @@ const api: HermesApi = {
   stop: () => ipcRenderer.invoke('app:stop'),
   getMode: () => ipcRenderer.invoke('app:get-mode'),
   setMode: (mode) => ipcRenderer.invoke('app:set-mode', mode),
+  getLive2dAssets: () => ipcRenderer.invoke('app:get-live2d-assets'),
   setPassthrough: (ignore) => ipcRenderer.invoke('app:set-passthrough', ignore),
   drag: (moveX, moveY) => ipcRenderer.invoke('app:drag', moveX, moveY),
+  showMenu: () => ipcRenderer.invoke('app:show-menu'),
   respondApproval: (id, approved) => ipcRenderer.invoke('app:respond-approval', id, approved),
   on: subscribe
 }

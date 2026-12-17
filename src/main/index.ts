@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog } from 'electron'
 import process from 'node:process'
 import type { AppConfig } from '@shared/env-schema'
 import { createLogger } from '@shared/log'
+import { registerAssetProtocol, registerAssetScheme } from './assets'
 import { loadConfig } from './env'
 import { Hub } from './hub'
 import { registerIpc } from './ipc'
@@ -32,6 +33,8 @@ function start(): void {
   }
 
   installSecurity()
+  // Renderer 用 asset:// 載入 Cubism Core 與模型（只有 vendor／models／assets 三個資料夾讀得到）。
+  registerAssetProtocol()
   const hub = new Hub()
   const win = createMainWindow(hub)
   hub.attach(win)
@@ -46,6 +49,9 @@ function start(): void {
     }
   })
 }
+
+// 自訂協定的 privileges 一定要在 ready 之前登記。
+registerAssetScheme()
 
 app.whenReady().then(start)
 

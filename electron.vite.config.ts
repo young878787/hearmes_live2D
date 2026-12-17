@@ -1,15 +1,22 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import type { Plugin } from 'vite'
 import { resolve } from 'node:path'
-import { CSP } from './src/shared/csp'
+import { CSP, cspForDev } from './src/shared/csp'
 
-/** production 建置時把 CSP 寫進 index.html 的 `__CSP__` 佔位符（dev 不注入，HMR 需要 ws）。 */
+/**
+ * 把 CSP 寫進 index.html 的 `__CSP__` 佔位符。
+ * build 用 production 政策；dev（vite serve）用多開 HMR websocket 的版本，
+ * 否則 `__CSP__` 會留在 HTML 裡變成一份沒有內容的政策。
+ */
 function injectCsp(): Plugin {
+  let policy = CSP
   return {
     name: 'inject-csp',
-    apply: 'build',
+    configResolved(config) {
+      policy = config.command === 'serve' ? cspForDev() : CSP
+    },
     transformIndexHtml(html: string): string {
-      return html.replace('__CSP__', CSP)
+      return html.replace('__CSP__', policy)
     }
   }
 }

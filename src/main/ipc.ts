@@ -3,11 +3,13 @@
  * Hermes 串流（S3）與語音、MCP 的服務由 `IpcServices` 注入；還沒接上的通道會回明確錯誤。
  */
 
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import type { AppConfig } from '@shared/env-schema'
 import { createLogger } from '@shared/log'
 import type { AppMode } from '@shared/types'
+import { CUBISM_CORE_PATH, toAssetUrl, toModelAssetUrl } from './assets'
 import type { Hub } from './hub'
+import { buildAppMenu } from './menu'
 
 const log = createLogger('ipc')
 
@@ -36,11 +38,22 @@ function asNumber(value: unknown): number {
   return value
 }
 
-export function registerIpc(hub: Hub, _config: AppConfig, services: Partial<IpcServices> = {}): void {
+export function registerIpc(hub: Hub, config: AppConfig, services: Partial<IpcServices> = {}): void {
   ipcMain.handle('app:get-mode', () => hub.mode)
 
   ipcMain.handle('app:set-mode', (_event, mode: unknown) => {
     hub.setMode(asMode(mode))
+  })
+
+  ipcMain.handle('app:get-live2d-assets', () => ({
+    cubismCoreUrl: toAssetUrl('vendor', CUBISM_CORE_PATH),
+    modelUrl: toModelAssetUrl(config.live2dModelPath)
+  }))
+
+  ipcMain.handle('app:show-menu', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return
+    buildAppMenu(hub, win).popup({ window: win })
   })
 
   ipcMain.handle('app:set-passthrough', (_event, ignore: unknown) => {

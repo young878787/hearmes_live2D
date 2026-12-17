@@ -36,6 +36,17 @@ export interface McpStatus {
   detail?: string
 }
 
+/**
+ * Renderer 載入角色需要的本機資產 URL（Main 用 `asset://` 協定提供，見 `src/main/assets.ts`）。
+ * Renderer 自己算不出來：`LIVE2D_MODEL_PATH` 是只有 Main 讀得到的 `.env` 設定。
+ */
+export interface Live2dAssets {
+  /** Cubism Core 腳本；必須在 Live2D engine 被載入之前就存在（engine 在模組載入時檢查）。 */
+  cubismCoreUrl: string
+  /** `.model3.json` 的 URL。 */
+  modelUrl: string
+}
+
 /** Main → Renderer 的事件。 */
 export interface RendererEventMap {
   'app:state': RunState
@@ -63,10 +74,14 @@ export interface HermesApi {
   stop(): Promise<void>
   getMode(): Promise<AppMode>
   setMode(mode: AppMode): Promise<void>
+  /** 角色需要的本機資產 URL（Cubism Core、Live2D 模型）。 */
+  getLive2dAssets(): Promise<Live2dAssets>
   /** Renderer 的 alpha 命中測試結果：透明區要讓滑鼠穿透（S2）。 */
   setPassthrough(ignoreMouseEvents: boolean): Promise<void>
   /** 拖曳視窗：Renderer 滑鼠移動的相對量（像素）。 */
   drag(moveX: number, moveY: number): Promise<void>
+  /** 在游標位置彈出右鍵選單（模式切換、顯示／隱藏、結束）。 */
+  showMenu(): Promise<void>
   /** 回答確認氣泡。 */
   respondApproval(id: string, approved: boolean): Promise<void>
   on<K extends RendererEventName>(event: K, callback: (payload: RendererEventMap[K]) => void): Unsubscribe

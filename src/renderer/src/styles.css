@@ -16,6 +16,9 @@ body {
 #stage {
   position: absolute;
   inset: 0;
+  /* 滑鼠是否真的進得來由 Main 的 setIgnoreMouseEvents 決定（alpha 命中測試）；
+     這裡一定要開，否則 setIgnoreMouseEvents(false) 時 DOM 也收不到事件。 */
+  pointer-events: auto;
 }
 
 .bubble {
