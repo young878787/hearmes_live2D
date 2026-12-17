@@ -1,6 +1,6 @@
 # Hermes Live2D 桌面語音助手：Electron 全範圍實作
 
-狀態：**實作完成，待真實環境與人工驗收**（§6 的 P1～P5 已完成，剩 P6、P7）。以下是原始決定紀錄：使用者 2026-12-17 已決定：用 Electron（Main Process 兼任本機後端），範圍以 [`docs/hermes_live2d.md`](../../hermes_live2d.md)（下稱「總體計畫」）為主、全部完成；網路改走 WireGuard；機密放 `.env`；TTS 由遠端主機合成後串流回傳；建 GitHub 公開 repo；其他（lint、測試工具、驗收門檻）照建議。使用者同日追加：TTS 改用同一台 Hermes 遠端主機上的 **irodori-tts**（OpenAI 相容 `/v1/audio/speech`，voice `rushia`）；語音標籤依 [`docs/guides/voice-tags.md`](../../guides/voice-tags.md)；之後會配置一個模型，**逐句把中文輸出轉成日文＋語音標籤**；呈現方式是**日文語音配中文聊天泡泡**，泡泡跟著語音同步跑出；Live2D 使用 Rushia 模型，已複製到 `models/live2d/Rushia/`（已 gitignore）。使用者同日再確認：cue 對應表照 §1.5 的建議；首音延遲**維持 1.5 秒**（§1.7）；翻譯／語音標籤模型由本專案接上，用 **OpenAI 相容 chat completions**，端點、金鑰、模型名放 `.env`，提示詞與前後處理輔助也由本專案撰寫（§1.4.1、附錄 A）。使用者同日確認：句首缺語氣標籤時補 `[cheerful, animated]`；翻譯或 TTS 超過 8 秒就放棄那一句；提示詞要依上下文、用**潤羽るしあ的說話風格**產出帶語音標籤的日文。分工：**口頭禪、怎麼稱呼使用者這類角色內容由 Hermes 端負責**（寫在 Hermes 的中文輸出裡）；本機客戶端只負責**翻譯和把語音演好**，不加入角色內容。
+狀態：**已結案（2026-12-17）**：S1～S9 完成、S10 打包延後；使用者決定在真實環境與人工驗收未逐項完成時結案，**R7 首音延遲未過**（未驗項目見 §5）。決策見 [ADR 0003](../../decisions/0003-electron-main-as-backend.md)、[0004](../../decisions/0004-wireguard-network.md)、[0005](../../decisions/0005-secrets-only-in-env.md)、[0006](../../decisions/0006-assets-out-of-repo.md)、[0007](../../decisions/0007-japanese-voice-chinese-bubble.md)。以下是原始決定紀錄：使用者 2026-12-17 已決定：用 Electron（Main Process 兼任本機後端），範圍以 [`docs/hermes_live2d.md`](../../hermes_live2d.md)（下稱「總體計畫」）為主、全部完成；網路改走 WireGuard；機密放 `.env`；TTS 由遠端主機合成後串流回傳；建 GitHub 公開 repo；其他（lint、測試工具、驗收門檻）照建議。使用者同日追加：TTS 改用同一台 Hermes 遠端主機上的 **irodori-tts**（OpenAI 相容 `/v1/audio/speech`，voice `rushia`）；語音標籤依 [`docs/guides/voice-tags.md`](../../guides/voice-tags.md)；之後會配置一個模型，**逐句把中文輸出轉成日文＋語音標籤**；呈現方式是**日文語音配中文聊天泡泡**，泡泡跟著語音同步跑出；Live2D 使用 Rushia 模型，已複製到 `models/live2d/Rushia/`（已 gitignore）。使用者同日再確認：cue 對應表照 §1.5 的建議；首音延遲**維持 1.5 秒**（§1.7）；翻譯／語音標籤模型由本專案接上，用 **OpenAI 相容 chat completions**，端點、金鑰、模型名放 `.env`，提示詞與前後處理輔助也由本專案撰寫（§1.4.1、附錄 A）。使用者同日確認：句首缺語氣標籤時補 `[cheerful, animated]`；翻譯或 TTS 超過 8 秒就放棄那一句；提示詞要依上下文、用**潤羽るしあ的說話風格**產出帶語音標籤的日文。分工：**口頭禪、怎麼稱呼使用者這類角色內容由 Hermes 端負責**（寫在 Hermes 的中文輸出裡）；本機客戶端只負責**翻譯和把語音演好**，不加入角色內容。
 
 ## 0. 問題
 
@@ -276,14 +276,14 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 
 ## 5. 實作結果（2026-12-17）
 
-程式在 `feat/electron-live2d-assistant` 分支（原訂 push `main`，尚未合併）。
+程式在 `feat/electron-live2d-assistant` 分支開發，結案時合併到 `main`。
 
 | 步驟 | 狀態 |
 |---|---|
 | S1～S8 | 完成。盤點出的接線缺口（文字輸入、停止、確認氣泡、`idle`／`sleepy`、預熱、`/health`、泡泡累加、MCP 狀態）已由 §6 的 P1～P4 補上 |
 | S9 Hermes 範本 | 完成，由使用者部署（`timeout` 改 150 秒，要重新部署） |
 | S10 打包 | 延後 |
-| S11 結案 | 未做（P7） |
+| S11 結案 | 完成 |
 
 | 驗收 | 結果 |
 |---|---|
@@ -293,7 +293,15 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 | R7 | **未過**（單次樣本）：`playedMs` 3815＝Hermes 首字 1582＋切句 16＋翻譯 125＋合成 536＋排隊 1555（等過場音播完） |
 | R12 | 通過：10／10 回 wav，合成 495～673ms（未做人工試聽） |
 | R13 | 格式通過：19 句輸出、1 句跳過，跑三次一致。翻譯品質交給 H7（例如「雨降りてる」不通順） |
-| R2～R6、R8～R11、H1～H3、H5～H7 | 尚未做（H4 延後） |
+| R2～R6、R8～R11、H1～H3、H5～H7 | **結案時未驗收**（H4 延後） |
+
+結案前使用者用 `npm run dev` 開真麥克風試用一次，以下是 log 觀察，不算任何項目通過：
+
+- 第一輪（語音）首句播放 6014ms，其中 Hermes 首字 3678ms。
+- 第三輪 Hermes 首字 31693ms，首句播放 32902ms。
+- 播放中觸發兩次打斷；是使用者開口還是喇叭回音沒有確認（和 H2 有關）。
+- Hermes 執行了 `skill_view`、`execute_code`，遠端 `desktop-pet` 的 toolset 限制要確認。
+- 本機 `.env` 的 Hermes、TTS、MCP 位址是本機位址，沒有驗到 WireGuard 連線。
 
 ## 6. 補完步驟
 
@@ -305,10 +313,10 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 | P2～P4 Renderer | 泡泡累加、`sleepy`、MCP 狀態、確認氣泡、輸入框與停止按鈕 | 完成（隔離環境用真畫面確認版面與點擊；透明視窗上的穿透要人工確認） |
 | P5 翻譯提示詞 | 禁止混入中文、簡體字、抄寫原句 | 完成 |
 | （追加） | 過場音等上一條播完才排下一條 | 完成 |
-| P6 真實環境與人工 | 依 §3.2 跑 R2～R11，再做 §3.3 的 H1～H3、H5～H7 | 使用者試用中 |
-| P7 結案 | 原 §2 第 11 步 | P6 之後 |
+| P6 真實環境與人工 | 依 §3.2 跑 R2～R11，再做 §3.3 的 H1～H3、H5～H7 | 未逐項完成（使用者決定結案） |
+| P7 結案 | 原 §2 第 11 步 | 完成 |
 
-待決定：正式回覆合成好時，要不要打斷正在播的過場音（不打斷會讓首音多等最多一條過場音的長度）。
+結案時未決定：正式回覆合成好時，要不要打斷正在播的過場音（不打斷會讓首音多等最多一條過場音的長度）。
 
 ## 附錄 A：翻譯提示詞草稿（`prompts/zh-to-ja-voice.md`）
 

@@ -10,6 +10,11 @@ ADR 只記「為什麼」。**現行規則看 `docs/guides/coding-style.md`、`d
 |---|---|---|---|---|---|
 | [0001](0001-docs-structure.md) | 文件結構 | 採用 | 文件 | — | — |
 | [0002](0002-project-ast-grep-rules.md) | 專案 ast-grep 規則：紅線與踩雷守門 | 採用 | lint | — | `rule:hl2d-*`（10 條）、`npm:test` |
+| [0003](0003-electron-main-as-backend.md) | Electron 主程序兼任本機後端 | 採用 | 架構 | — | `rule:hl2d-renderer-no-main-import`、`rule:hl2d-renderer-no-network`、`rule:hl2d-onnx-only-in-utility`、`rule:hl2d-csp-no-unsafe-eval` |
+| [0004](0004-wireguard-network.md) | 跨機連線走 WireGuard | 採用 | 網路 | — | — |
+| [0005](0005-secrets-only-in-env.md) | 機密只放 `.env`，只有 Main 讀 | 採用 | 安全 | — | `rule:hl2d-renderer-no-main-import`、`test:tests/shared/env-schema.test.ts` |
+| [0006](0006-assets-out-of-repo.md) | 模型與授權資產不進版控 | 採用 | 授權 | — | — |
+| [0007](0007-japanese-voice-chinese-bubble.md) | 日文語音配中文泡泡的逐句管線 | 採用 | 語音 | — | `rule:hl2d-translate-body-reasoning-off`、`test:tests/voice/` |
 
 ## 引用寫法
 

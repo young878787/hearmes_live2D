@@ -165,5 +165,5 @@
 
 ## 7. 修訂紀錄
 
-* **2026-12-17**：跨機網路由 Tailscale 改為 WireGuard；TTS 改為遠端主機合成後串流回傳；機密統一放 `.env`；依 Hermes 官方 API 文件修正 Runs SSE 事件名稱（`message.delta`、`tool.started`／`tool.completed`）。實作計畫見 [`docs/plans/active/2026-12-17-hermes-live2d-electron.md`](plans/active/2026-12-17-hermes-live2d-electron.md)。
+* **2026-12-17**：跨機網路由 Tailscale 改為 WireGuard；TTS 改為遠端主機合成後串流回傳；機密統一放 `.env`；依 Hermes 官方 API 文件修正 Runs SSE 事件名稱（`message.delta`、`tool.started`／`tool.completed`）。實作計畫見 [`docs/plans/completed/2026-12-17-hermes-live2d-electron.md`](plans/completed/2026-12-17-hermes-live2d-electron.md)。
 * **2026-12-17（追加）**：TTS 採用同一台遠端主機的 irodori-tts（OpenAI 相容 `/v1/audio/speech`，voice `rushia`，一句一個請求、回傳 wav），取代 §3.2 的通用雲端串流 TTS；口語軌改為「中文 → 翻譯模型逐句轉成日文＋語音標籤（規則見 [`guides/voice-tags.md`](guides/voice-tags.md)）→ 日文語音」，中文聊天泡泡隨語音同步顯示；Live2D 使用 Rushia 模型（本機 `models/live2d/Rushia/`，不進版控）。

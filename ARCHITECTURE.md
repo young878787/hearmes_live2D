@@ -1,7 +1,7 @@
 # 架構
 
 Hermes Live2D 桌面助手：本機 Electron 客戶端 ＋ 遠端 Hermes 大腦 ＋ 遠端 irodori-tts 發聲，全部走 WireGuard 內網。
-產品面的完整設計見 [`docs/hermes_live2d.md`](docs/hermes_live2d.md)；實作計畫與驗收見 `docs/plans/`。
+產品面的完整設計見 [`docs/hermes_live2d.md`](docs/hermes_live2d.md)；實作計畫與驗收見 `docs/plans/completed/2026-12-17-hermes-live2d-electron.md`。
 
 ## 效能目標（北極星）
 
@@ -63,4 +63,10 @@ Renderer：getUserMedia（AEC3）→ AudioWorklet 切 100ms 塊（16k mono float
 
 ## 關鍵決策
 
-見 `docs/decisions/`（結案時補 ADR：Electron Main 兼任後端、WireGuard、`.env` 機密、模型不進 repo）。
+索引見 [`docs/decisions/README.md`](docs/decisions/README.md)：
+
+- [0003](docs/decisions/0003-electron-main-as-backend.md) Electron Main 兼任本機後端
+- [0004](docs/decisions/0004-wireguard-network.md) 跨機連線走 WireGuard
+- [0005](docs/decisions/0005-secrets-only-in-env.md) 機密只放 `.env`
+- [0006](docs/decisions/0006-assets-out-of-repo.md) 模型與授權資產不進版控
+- [0007](docs/decisions/0007-japanese-voice-chinese-bubble.md) 日文語音＋中文泡泡管線

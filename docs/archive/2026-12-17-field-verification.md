@@ -8,7 +8,7 @@
 > - §5.1：**誤報**。建置後的 `index.html` 以 meta 帶 production CSP，多份 CSP 取交集，未打包部署實際生效的仍是嚴格政策，不需修改。
 
 S1～S10 的實作已完成。這份文件把「實機跑出來的事實」與「尚未解的問題」整理成一頁，
-作為後續處理的清單。規格仍以 [`docs/plans/active/2026-12-17-hermes-live2d-electron.md`](../plans/active/2026-12-17-hermes-live2d-electron.md) 為準。
+作為後續處理的清單。規格仍以 [`docs/plans/completed/2026-12-17-hermes-live2d-electron.md`](../plans/completed/2026-12-17-hermes-live2d-electron.md) 為準。
 
 分支 `feat/electron-live2d-assistant`，HEAD `99c1f34`，**26 個 commit 全部未 push**（基準 `136b2e4`）。
 
