@@ -28,7 +28,7 @@ export interface Live2dStage {
    */
   setMouth(open: number, form: number): void
 
-  /** 模型縮放（滾輪縮放用）；不合法的值夾到 {@link MIN_SCALE}～{@link MAX_SCALE}。 */
+  /** 模型縮放倍率（滾輪縮放用），相對於「整個塞進畫面」的初始取景；不合法的值夾到 {@link MIN_SCALE}～{@link MAX_SCALE}。 */
   setScale(scale: number): void
 
   /** 靜音待機模式：停用時忽略 `setMouth` 的輸入，嘴巴維持閉合；模型動畫照跑。 */

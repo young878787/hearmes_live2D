@@ -25,6 +25,7 @@ import type { CueId } from '@shared/types'
 import { parseMotionMap, resolveCue } from './cues'
 import { hitTarget, isInsideBox, type HitBox, type HitTarget } from './hit-test'
 import motionsJson from './motions.json'
+import { fitScale } from './fit'
 import { HIT_SNAPSHOT_INTERVAL_MS, MAX_SCALE, MIN_SCALE, type Live2dStage } from './types'
 
 const log = createLogger('live2d')
@@ -82,6 +83,9 @@ interface StageState {
   mouthFormId: CubismIdHandle | null
   mouthOpen: number
   mouthForm: number
+  /** 初始取景的基準縮放（模型整個塞進畫面），`mount()` 時算一次。 */
+  baseScale: number
+  /** 使用者的滾輪縮放倍率，乘在 `baseScale` 上。 */
   scale: number
   enabled: boolean
   /** 目前套用的 cue；`null`＝還沒套過。模型載入期間收到的 cue 會暫存在這裡。 */
@@ -129,6 +133,7 @@ export function createLive2dStage(): Live2dStage {
     mouthFormId: null,
     mouthOpen: 0,
     mouthForm: 0,
+    baseScale: 1,
     scale: 1,
     enabled: true,
     cue: null,
@@ -183,7 +188,14 @@ export function createLive2dStage(): Live2dStage {
       }
       model.anchor.set(0.5)
       model.position.set(app.screen.width / 2, app.screen.height / 2)
-      model.scale.set(state.scale)
+      // 剛載入時 scale 是 1，寬高就是模型原始尺寸；除以 scale 只是保險。
+      state.baseScale = fitScale(
+        app.screen.width,
+        app.screen.height,
+        model.width / model.scale.x,
+        model.height / model.scale.y
+      )
+      model.scale.set(state.baseScale * state.scale)
       app.stage.addChild(model)
 
       const internal = resolveInternalModel(model, engine)
@@ -220,7 +232,7 @@ export function createLive2dStage(): Live2dStage {
     setScale(scale: number): void {
       if (state.disposed) return
       state.scale = Number.isFinite(scale) ? Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)) : 1
-      state.model?.scale.set(state.scale)
+      state.model?.scale.set(state.baseScale * state.scale)
     },
 
     setEnabled(enabled: boolean): void {
