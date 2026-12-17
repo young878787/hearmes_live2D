@@ -5,6 +5,8 @@
  * 規則：
  * - **第一句搶快**：遇到第一個 `，`、`、`、`。`、`！`、`？` 就切；整段都還沒有標點、
  *   但已經累積滿 `FIRST_SENTENCE_MIN_CHARS`（12）個字也切。這兩種切出來都是 `last: false`。
+ *   字數切點如果落在非中日文字的字組中間（英文單字、數字、檔名），會**往後退到最近的可切點**
+ *   （空白或中日文字之後），避免把 `src/main.py` 切成 `src/mai`＋`n.py`；退無可退就不切。
  * - **後續句子**：只依 `。`、`！`、`？` 與句尾的 `…` 切，逗號不切；這些切出來是 `last: true`。
  * - 切出來的句子**保留句末標點**（TTS 要靠標點判語調），只去掉頭尾空白。
  * - 只剩空白或標點的片段不產生句子（例如串流開頭就是 `。`）。
@@ -73,20 +75,42 @@ function isPunctuationBetweenCjk(text: string, index: number): boolean {
 }
 
 /**
+ * 字數切點能不能落在這裡：**切點前一個字**是空白或中日文字才可以。
+ *
+ * 前一個字是其他字元（英文字母、數字、`/`、`.` 等）代表切點落在字組中間，切下去會把單字、
+ * 數字或檔名切成兩半，翻譯與 TTS 都會拿到破字。只看切點左邊、不看右邊，是為了讓
+ * 「逐字餵入」與「一次整段餵入」得到相同結果（右邊的字在兩種餵法下不一定已經收到）。
+ */
+function isSafeLengthCut(text: string, end: number): boolean {
+  const prev = text[end - 1]
+  if (/\s/.test(prev)) return true
+  return CJK_RE.test(prev)
+}
+
+/**
  * 沒有標點時的搶快切點：湊滿 `FIRST_SENTENCE_MIN_CHARS` 個非空白字就切。
  * 只對第一句生效；切點落在第 12 個非空白字之後，所以逐字餵入與一次整段餵入結果相同。
+ * 切點會先往後退到最近的可切點（見 `isSafeLengthCut`）；退到 0 表示整段都是同一個字組，不切。
  */
 function findLengthCut(text: string, firstSentence: boolean): Cut | null {
   if (!firstSentence) return null
   let count = 0
   let index = 0
+  let end = 0
   for (const ch of text) {
     index += ch.length
     if (/\s/.test(ch)) continue
     count += 1
-    if (count >= FIRST_SENTENCE_MIN_CHARS) return { end: index, last: false }
+    if (count >= FIRST_SENTENCE_MIN_CHARS) {
+      end = index
+      break
+    }
   }
-  return null
+  // 往後退：每次少一個字，直到切點前是空白或中日文字。代理對不會被切開，
+  // 因為孤立的代理對既不是空白也不是中日文字，一定會繼續往前退。
+  while (end > 0 && !isSafeLengthCut(text, end)) end -= 1
+  if (end === 0) return null
+  return { end, last: false }
 }
 
 /** 找標點切點：回傳第一個符合規則的標點位置；沒有就回傳 null。 */

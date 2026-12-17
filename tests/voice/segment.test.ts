@@ -64,6 +64,51 @@ describe('createSegmenter：第一句搶快', () => {
   })
 })
 
+describe('createSegmenter：字數切點不切斷單字', () => {
+  it('切點落在英文單字中間時，往後退到中日文字後面', () => {
+    // 前 12 個非空白字的最後一個是 README 的 E，直接切會得到 `…一下READM`＋`E再說吧`。
+    expect(feedAll('我幫你查一下README再說吧')).toEqual([
+      { text: '我幫你查一下', last: false },
+      { text: 'README再說吧', last: true }
+    ])
+  })
+
+  it('檔名不被切斷，整個檔名留到下一句', () => {
+    expect(feedAll('他打開了src/main.py的設定')).toEqual([
+      { text: '他打開了', last: false },
+      { text: 'src/main.py的設定', last: true }
+    ])
+  })
+
+  it('數字串不被切斷', () => {
+    expect(feedAll('他的帳號是1234567890請記錄')).toEqual([
+      { text: '他的帳號是', last: false },
+      { text: '1234567890請記錄', last: true }
+    ])
+  })
+
+  it('純英文字句退到單字邊界（空白前面）', () => {
+    // 第 12 個非空白字是 the 的 h，退到 the 前面的空白。
+    expect(feedAll('please open the file now and check it')).toEqual([
+      { text: 'please open', last: false },
+      { text: 'the file now and check it', last: true }
+    ])
+  })
+
+  it('整段都是同一個字組時不切（退無可退）', () => {
+    const segmenter = createSegmenter()
+    expect(segmenter.push('abcdefghijkl')).toEqual([])
+    expect(segmenter.flush()).toEqual([{ text: 'abcdefghijkl', last: true }])
+  })
+
+  it('切點前是中日文字時照樣切，不受影響', () => {
+    expect(feedAll('今天的天氣真的很好我們一起出門吧')).toEqual([
+      { text: '今天的天氣真的很好我們一', last: false },
+      { text: '起出門吧', last: true }
+    ])
+  })
+})
+
 describe('createSegmenter：句末標點', () => {
   it('。！？都算句末', () => {
     expect(feedAll('你好。！？')).toEqual([{ text: '你好。', last: true }])
@@ -179,7 +224,12 @@ describe('createSegmenter：逐字餵入與整段餵入結果一致', () => {
     '一二三四五六七八九十😀甲乙',
     '你好,世界。',
     '真的嗎……我再想想。',
-    '半徑是 3.14 公分，檔案是 a.ts 格式。'
+    '半徑是 3.14 公分，檔案是 a.ts 格式。',
+    '我幫你查一下README再說吧',
+    '他打開了src/main.py的設定',
+    '他的帳號是1234567890請記錄',
+    'please open the file now and check it',
+    'abcdefghijkl'
   ])('%s', (text) => {
     expect(feedCharByChar(text)).toEqual(feedAll(text))
   })

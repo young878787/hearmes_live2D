@@ -15,6 +15,9 @@ models/asr/
 models/vad/
 models/smart-turn/
 
+# 執行期資產（過場音由 npm run gen:fillers 在本機合成，不進 repo）
+assets/fillers/
+
 # 系統／編輯器
 .DS_Store
 Thumbs.db
