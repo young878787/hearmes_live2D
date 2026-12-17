@@ -15,7 +15,9 @@
 
 ## 測試寫在哪
 
-- 測試檔放 `tests/<領域>/<模組>.test.ts`，領域資料夾對應 `src/` 的模組界線（`tests/shared/`、`tests/hermes/`、`tests/voice/`、`tests/mcp/`、`tests/live2d/`、`tests/audio/`、`tests/epoch/`）。
+- 測試檔放 `tests/<領域>/<模組>.test.ts`，領域資料夾對應 `src/` 的模組界線（`tests/shared/`、`tests/hermes/`、`tests/voice/`、`tests/mcp/`、`tests/live2d/`、`tests/audio/`、`tests/epoch/`、`tests/main/`、`tests/utility/`、`tests/renderer/`）。
+- 進入點接線（`src/main/index.ts`、`src/renderer/src/main.ts`）：把各模組與 DOM 換成假物件實際執行一次（`tests/main/startup.test.ts`、`tests/renderer/main-wiring.test.ts`）。vitest 會在測試之間清掉 mock 的呼叫紀錄，啟動要放在每個測試裡重跑。
+- 已知缺口用 `it.fails` 並寫日期，功能補上會轉紅，屆時改回 `it`。`it.fails` 對任何錯誤都算通過，同一檔要留至少一個正常的 `it` 確認假物件有接上。
 - 只測**純函式與狀態機**：不載入 `electron`、不打網路、不讀模型檔、不依賴 GPU。需要外部服務的地方用注入的 fake（型別見被測模組的 constructor 參數）。
 - 共用 fixture 放 `tests/fixtures/`（例如翻譯評測用的 `translate-zh.jsonl`）。
 - 需要真實遠端、模型或人工聽測的驗收，不寫進 vitest，記入計畫書的「真實環境」與「人工」表格。

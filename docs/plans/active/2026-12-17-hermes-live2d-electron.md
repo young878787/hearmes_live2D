@@ -1,6 +1,6 @@
 # Hermes Live2D 桌面語音助手：Electron 全範圍實作
 
-狀態：**待確認（尚未實作）**。使用者 2026-12-17 已決定：用 Electron（Main Process 兼任本機後端），範圍以 [`docs/hermes_live2d.md`](../../hermes_live2d.md)（下稱「總體計畫」）為主、全部完成；網路改走 WireGuard；機密放 `.env`；TTS 由遠端主機合成後串流回傳；建 GitHub 公開 repo；其他（lint、測試工具、驗收門檻）照建議。使用者同日追加：TTS 改用同一台 Hermes 遠端主機上的 **irodori-tts**（OpenAI 相容 `/v1/audio/speech`，voice `rushia`）；語音標籤依 [`docs/guides/voice-tags.md`](../../guides/voice-tags.md)；之後會配置一個模型，**逐句把中文輸出轉成日文＋語音標籤**；呈現方式是**日文語音配中文聊天泡泡**，泡泡跟著語音同步跑出；Live2D 使用 Rushia 模型，已複製到 `models/live2d/Rushia/`（已 gitignore）。使用者同日再確認：cue 對應表照 §1.5 的建議；首音延遲**維持 1.5 秒**（§1.7）；翻譯／語音標籤模型由本專案接上，用 **OpenAI 相容 chat completions**，端點、金鑰、模型名放 `.env`，提示詞與前後處理輔助也由本專案撰寫（§1.4.1、附錄 A）。使用者同日確認：句首缺語氣標籤時補 `[cheerful, animated]`；翻譯或 TTS 超過 8 秒就放棄那一句；提示詞要依上下文、用**潤羽るしあ的說話風格**產出帶語音標籤的日文。分工：**口頭禪、怎麼稱呼使用者這類角色內容由 Hermes 端負責**（寫在 Hermes 的中文輸出裡）；本機客戶端只負責**翻譯和把語音演好**，不加入角色內容。
+狀態：**部分完成**：S1～S10 主體已實作，仍有接線缺口（§5），補完步驟（§6）待使用者確認。以下是原始決定紀錄：使用者 2026-12-17 已決定：用 Electron（Main Process 兼任本機後端），範圍以 [`docs/hermes_live2d.md`](../../hermes_live2d.md)（下稱「總體計畫」）為主、全部完成；網路改走 WireGuard；機密放 `.env`；TTS 由遠端主機合成後串流回傳；建 GitHub 公開 repo；其他（lint、測試工具、驗收門檻）照建議。使用者同日追加：TTS 改用同一台 Hermes 遠端主機上的 **irodori-tts**（OpenAI 相容 `/v1/audio/speech`，voice `rushia`）；語音標籤依 [`docs/guides/voice-tags.md`](../../guides/voice-tags.md)；之後會配置一個模型，**逐句把中文輸出轉成日文＋語音標籤**；呈現方式是**日文語音配中文聊天泡泡**，泡泡跟著語音同步跑出；Live2D 使用 Rushia 模型，已複製到 `models/live2d/Rushia/`（已 gitignore）。使用者同日再確認：cue 對應表照 §1.5 的建議；首音延遲**維持 1.5 秒**（§1.7）；翻譯／語音標籤模型由本專案接上，用 **OpenAI 相容 chat completions**，端點、金鑰、模型名放 `.env`，提示詞與前後處理輔助也由本專案撰寫（§1.4.1、附錄 A）。使用者同日確認：句首缺語氣標籤時補 `[cheerful, animated]`；翻譯或 TTS 超過 8 秒就放棄那一句；提示詞要依上下文、用**潤羽るしあ的說話風格**產出帶語音標籤的日文。分工：**口頭禪、怎麼稱呼使用者這類角色內容由 Hermes 端負責**（寫在 Hermes 的中文輸出裡）；本機客戶端只負責**翻譯和把語音演好**，不加入角色內容。
 
 ## 0. 問題
 
@@ -274,9 +274,62 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 - **角色模型與聲線**：Rushia 模型和 `rushia` 聲線都不會進公開 repo（`models/live2d/` 已 gitignore）。
 - **命名**：資料夾和 repo 叫 `hearmes_live2D`，跟 Hermes 的拼法不同，沿用現有名稱。
 
-## 5. 實作結果
+## 5. 實作結果（2026-12-17 盤點）
 
-（實作後填寫）
+程式在 `feat/electron-live2d-assistant` 分支（原訂 push `main`，尚未合併）。
+
+| 步驟 | 狀態 | 缺口 |
+|---|---|---|
+| S1 骨架 | 完成 | — |
+| S2 Live2D＋cue | 大致完成 | 靜音待機沒切 `sleepy` |
+| S3 Hermes 串流 | **有缺口** | 沒有文字輸入框與停止按鈕；`run.completed` 沒回 `idle`；沒呼叫 `/health`；無語音軌時泡泡只留最後一段；`tool.completed` 的實際 payload 未記錄 |
+| S4 收音＋VAD＋ASR | 完成 | 辨識品質待 R5／H3 |
+| S5 Smart Turn | 完成 | log-mel 對官方實作誤差 ≤ 1e-3 已驗（`tests/utility/mel-reference.test.ts`） |
+| S6a 翻譯器 | 程式完成 | R13 未過 |
+| S6b 播放與泡泡 | **有缺口** | 連線預熱沒接（啟動、閒置 5 分鐘後） |
+| S7 Barge-in | 程式完成 | R8 未驗 |
+| S8 Local MCP | **有缺口** | Renderer 沒接 `app:approval`（截圖一律逾時取消、Hermes 核准無人回答）與 `app:mcp`；截圖沒有 1 秒提示 |
+| S9 Hermes 範本 | 完成 | 由使用者部署 |
+| S10 打包 | 延後 | — |
+| S11 結案 | 未做 | ADR、文件同步、移到 `completed/` |
+
+| 驗收 | 2026-12-17 實跑結果 |
+|---|---|
+| V1、V4、V5、V6 | 通過 |
+| V2 | 40 檔：651 passed、9 expected fail（下列缺口）、1 todo |
+| V3 | 只對本次新增測試做過（暫時接上功能或改壞實作會轉紅）；舊測試沒有逐檔紀錄 |
+| V7 | 既有 commit 在 feature 分支 CI 綠燈 |
+| R12 | 通過：10／10 回 wav，合成 495～673ms（未做人工試聽） |
+| R13 | **未過**：18 成功、1 失敗、1 跳過，平均 309ms。#14 原樣回傳中文；#15、#19 混入中文或亂碼但通過格式檢查；#8 混入英文 |
+| R1～R11、H1～H3、H5～H7 | 尚無正式紀錄（H4 延後） |
+
+## 6. 補完計畫（待確認）
+
+### 6.1 需要使用者決定
+
+| 編號 | 問題 | 建議 |
+|---|---|---|
+| D1 | 文字輸入框與停止按鈕放哪、何時顯示 | 輸入框放角色下方、平常收起，點角色或按快捷鍵展開；回應中才顯示停止按鈕 |
+| D2 | 確認氣泡的樣式與逾時 | 「同意／拒絕」兩個按鈕，沿用 30 秒逾時 |
+| D3 | 有了確認氣泡後，截圖還要不要 1 秒提示（S8） | 不要：使用者已經按過同意 |
+| D4 | R13 怎麼修：改提示詞、換模型、或程式擋掉簡體字／亂碼 | 先改提示詞重跑；仍混語言再換模型。程式過濾會讓那句不出聲 |
+| D5 | R13「20 句都有輸出」與「只有標點不送翻譯」矛盾 | 改為「19 句有輸出、只有標點的 1 句跳過」 |
+
+### 6.2 步驟（每步一個 commit，先跑 `npm run typecheck && npm test && npm run build` 與 lint 全套）
+
+缺口測試已先寫好並標 `it.fails`。每步的通過標準：把對應測試改回 `it` 後全綠。失敗時停下回報，不放寬測試。
+
+| 步驟 | 內容 | 對應測試 | 前置 |
+|---|---|---|---|
+| P1 Main | `run.completed` 送 `idle`；啟動與閒置 5 分鐘後預熱 TTS；啟動時呼叫 `/health`，失敗送 `app:error` | `tests/main/startup.test.ts`、`tests/voice/pipeline.test.ts`「已知缺口」 | — |
+| P2 Renderer 顯示 | 泡泡累加；靜音切 `sleepy`、離開靜音回 `idle`（補測試）；狀態列顯示 MCP 狀態 | `tests/renderer/main-wiring.test.ts`：泡泡、`sleepy`、`app:mcp` | — |
+| P3 確認氣泡 | 接 `app:approval`、呼叫 `respondApproval`；補按鈕行為的測試 | 同上：`app:approval` | D2、D3 |
+| P4 輸入與停止 | 文字輸入框、停止按鈕；把 `it.todo` 換成真的測試 | 同上：`sendText`、停止 todo | D1 |
+| P5 翻譯品質 | 依 D4 處理後跑 `npm run eval:translate`；通過標準見 R13（依 D5） | 改程式時補 `tests/voice/sanitize.test.ts` | D4、D5 |
+| P6 真實環境與人工 | 依 §3.2 跑 R1～R11，再做 §3.3 的 H1～H3、H5～H7 | — | P1～P5 |
+| P7 結案 | 原 §2 第 11 步 | — | P6 |
+
+風險：輸入框與確認按鈕疊在透明視窗上，但滑鼠穿透目前只看舞臺的命中測試（`src/renderer/src/main.ts`），游標在按鈕上時必須另外關掉穿透，否則點擊會落到下方視窗。P3、P4 要在真實視窗確認。
 
 ## 附錄 A：翻譯提示詞草稿（`prompts/zh-to-ja-voice.md`）
 

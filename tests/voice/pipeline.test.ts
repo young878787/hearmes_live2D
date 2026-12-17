@@ -5,6 +5,7 @@ import type {
   RendererEventName,
   SentencePayload
 } from '../../src/shared/ipc'
+import { PREWARM_IDLE_MS } from '../../src/shared/constants'
 import type { Logger } from '../../src/shared/log'
 import type { RunState, TranslateResult } from '../../src/shared/types'
 import type { RunsClient } from '../../src/main/hermes/client'
@@ -505,5 +506,41 @@ describe('語音管線：§1.7 時間戳與過場音', () => {
     await flush(30)
     await vi.advanceTimersByTimeAsync(5_000)
     expect(pick(sink, 'chat:filler')).toHaveLength(1)
+  })
+})
+
+// `it.fails` 是 2026-12-17 盤點到的已知缺口（計畫 §6）：功能補上後會轉紅，屆時改回 `it`。
+describe('語音管線：已知缺口（2026-12-17）', () => {
+  it.fails('run.completed 後表情回到 idle', async () => {
+    const { pipeline, sink, hermes } = createHarness()
+    void pipeline.sendText('查一下')
+    await flush()
+
+    hermes.streams[0].push({ type: 'run.completed', runId: 'run-1', seq: null, timestamp: null, raw: {} } as RunsEvent)
+    hermes.streams[0].end()
+    await flush()
+
+    expect(pick(sink, 'app:cue')).toContain('idle')
+  })
+
+  it.fails('閒置超過 PREWARM_IDLE_MS 後重新預熱 TTS', async () => {
+    vi.useFakeTimers()
+    const hermes = createFakeHermes()
+    const warmup = vi.fn(async () => ({ ok: true, detail: '', elapsedMs: 0 }))
+    const pipeline = createSpeechPipeline({
+      hermes: hermes.client,
+      translate: createTranslator(undefined),
+      tts: { ...createTts(undefined), warmup },
+      mode: () => 'full',
+      sink: createSink(),
+      log: silentLogger
+    })
+
+    await vi.advanceTimersByTimeAsync(PREWARM_IDLE_MS + 1000)
+    void pipeline.sendText('我回來了')
+    await flush()
+    pipeline.dispose()
+
+    expect(warmup).toHaveBeenCalled()
   })
 })
