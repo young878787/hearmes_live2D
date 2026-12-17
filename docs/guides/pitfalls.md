@@ -1,7 +1,7 @@
 # 踩雷紀錄：錯誤寫法 → 正確寫法
 
 實機驗證（2026-12-17）踩過的雷，每條都是「單元測試全綠、開 GUI 才壞」。
-改到相關程式前先看這裡；新增踩雷時照同樣格式補一條，並附回歸測試。
+改到相關程式前先看這裡；新增踩雷時照同樣格式補一條，並附回歸測試；能用語法比對擋的，另加 `rules/hl2d-*.yml`（慣例見 `sgconfig.yml`）。每條最後的「擋：」寫明由哪條 lint 規則或測試守住。
 當時的完整盤點見 [`docs/archive/2026-12-17-field-verification.md`](../archive/2026-12-17-field-verification.md)。
 
 ## 修正紀錄
@@ -35,7 +35,7 @@ const front = this.vad.front()
 const front = this.vad.front(false)
 ```
 
-位置：[`src/utility/vad.ts`](../../src/utility/vad.ts)
+位置：[`src/utility/vad.ts`](../../src/utility/vad.ts)。擋：ast-grep `hl2d-sherpa-vad-front-needs-false`。
 
 ### 2. sherpa-onnx-node：CJS 套件不要直接取 named export
 
@@ -50,7 +50,7 @@ if (VadCtor === null) return { ok: false, reason: '找不到 Vad 建構子' }
 new VadCtor(config, seconds)
 ```
 
-位置：[`src/utility/vad.ts`](../../src/utility/vad.ts)
+位置：[`src/utility/vad.ts`](../../src/utility/vad.ts)。擋：`tests/utility/vad.test.ts`（寫法多變，不做成 lint 規則）。
 
 ### 3. 狀態護欄：「正在做」的旗標做完一定要復位
 
@@ -71,7 +71,7 @@ finish() {
 }
 ```
 
-位置：[`src/utility/asr.ts`](../../src/utility/asr.ts)。收尾中途若可能拋錯，改用 `try/finally` 復位。
+位置：[`src/utility/asr.ts`](../../src/utility/asr.ts)。收尾中途若可能拋錯，改用 `try/finally` 復位。擋：`tests/utility/asr.test.ts`（語意問題，lint 擋不住）。
 
 ### 4. Electron `UtilityProcess`：'message' 直接是訊息本體
 
@@ -83,7 +83,7 @@ forked.on('message', (message: { data?: unknown }) => handleMessage(message?.dat
 forked.on('message', (message: unknown) => handleMessage(message))
 ```
 
-位置：[`src/main/voice/utility-bridge.ts`](../../src/main/voice/utility-bridge.ts)
+位置：[`src/main/voice/utility-bridge.ts`](../../src/main/voice/utility-bridge.ts)。擋：`tests/voice/utility-bridge.test.ts`（`MessagePortMain` 的 `event.data` 合法，lint 分不出來）。
 
 ### 5. Electron `ParentPort`：沒有 `close()`
 
@@ -94,7 +94,7 @@ port.close()
 // ✅ 不呼叫；utility process 結束時連線自然收回
 ```
 
-位置：[`src/utility/index.ts`](../../src/utility/index.ts)
+位置：[`src/utility/index.ts`](../../src/utility/index.ts)。擋：ast-grep `hl2d-no-parentport-close`。
 
 ### 6. 路徑：dev 的專案根目錄是 `out/main` 往上兩層
 
@@ -108,7 +108,7 @@ export function projectRootFromMainDir(mainDir: string): string {
 }
 ```
 
-位置：[`src/main/assets.ts`](../../src/main/assets.ts)
+位置：[`src/main/assets.ts`](../../src/main/assets.ts)。擋：ast-grep `hl2d-no-dirname-triple-climb`＋`tests/main/assets.test.ts`。
 
 ### 7. CSP：來源不要加引號、dev 只能「追加」
 
@@ -129,7 +129,7 @@ export function projectRootFromMainDir(mainDir: string): string {
 "script-src 'self' asset: blob:"
 ```
 
-位置：[`src/shared/csp.ts`](../../src/shared/csp.ts)。CSP 會同時來自 `index.html` 的 meta 與 Main 的 header，**兩份取交集**：只改 header 放寬不了 meta，反之亦然。
+位置：[`src/shared/csp.ts`](../../src/shared/csp.ts)。CSP 會同時來自 `index.html` 的 meta 與 Main 的 header，**兩份取交集**：只改 header 放寬不了 meta，反之亦然。擋：ast-grep `hl2d-csp-no-quoted-scheme`＋`tests/shared/csp.test.ts`。
 
 ### 8. Pixi v8：不放寬 CSP，改掛 unsafe-eval polyfill
 
@@ -141,7 +141,7 @@ export function projectRootFromMainDir(mainDir: string): string {
 import 'pixi.js/unsafe-eval'
 ```
 
-位置：[`src/renderer/live2d/stage.ts`](../../src/renderer/live2d/stage.ts)。dev 第一次啟動若 vite 剛預打包這個子路徑會自動 reload，那一次可能仍報錯，再重新載入即可。
+位置：[`src/renderer/live2d/stage.ts`](../../src/renderer/live2d/stage.ts)。dev 第一次啟動若 vite 剛預打包這個子路徑會自動 reload，那一次可能仍報錯，再重新載入即可。擋：ast-grep `hl2d-pixi-needs-unsafe-eval-polyfill`、`hl2d-csp-no-unsafe-eval`。
 
 ### 9. 翻譯：推理模型要關推理，不要靠拉高 `max_tokens`
 
@@ -156,7 +156,7 @@ import 'pixi.js/unsafe-eval'
 { model, messages, temperature: 0.6, max_tokens: 200, reasoning_effort: 'none', stream: false }
 ```
 
-位置：[`src/main/voice/translator.ts`](../../src/main/voice/translator.ts)。換翻譯端點時若回 400，先查它認不認得 `reasoning_effort: 'none'`。
+位置：[`src/main/voice/translator.ts`](../../src/main/voice/translator.ts)。換翻譯端點時若回 400，先查它認不認得 `reasoning_effort: 'none'`。擋：ast-grep `hl2d-translate-body-reasoning-off`＋`tests/voice/translator.test.ts`。
 
 ### 10. Live2D：縮放要乘在「初始取景」上
 
@@ -170,12 +170,12 @@ state.baseScale = fitScale(app.screen.width, app.screen.height, model.width, mod
 model.scale.set(state.baseScale * state.scale)
 ```
 
-位置：[`src/renderer/live2d/stage.ts`](../../src/renderer/live2d/stage.ts)、[`fit.ts`](../../src/renderer/live2d/fit.ts)
+位置：[`src/renderer/live2d/stage.ts`](../../src/renderer/live2d/stage.ts)、[`fit.ts`](../../src/renderer/live2d/fit.ts)。擋：`tests/live2d/fit.test.ts`。
 
 ### 11. Cubism Core：用 SDK for Web 5-r.4，不要用 6.x
 
 - ❌ Core 6.x 把 `renderOrders` 等移到 `Model`，`untitled-pixi-live2d-engine@1.5.3` 讀 `model.drawables.renderOrders` 會拋 `Cannot read properties of undefined (reading '0')`。
-- ✅ 用 Cubism SDK for Web **5-r.4** 的 core（載入後版本顯示 `05.01.0000`），檔名改成 `vendor/cubism/live2dcubismcore.js`。下載說明見 [`scripts/fetch-assets.mjs`](../../scripts/fetch-assets.mjs)。
+- ✅ 用 Cubism SDK for Web **5-r.4** 的 core（載入後版本顯示 `05.01.0000`），檔名改成 `vendor/cubism/live2dcubismcore.js`。下載說明見 [`scripts/fetch-assets.mjs`](../../scripts/fetch-assets.mjs)。擋：無（資產不在版控，靠 `fetch-assets` 提示）。
 
 ## 共通教訓
 

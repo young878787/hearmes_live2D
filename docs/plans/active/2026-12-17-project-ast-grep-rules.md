@@ -1,6 +1,6 @@
 # 專案 ast-grep 規則：把紅線與踩雷紀錄變成 lint
 
-狀態：**待確認（尚未實作）**。
+狀態：**已實作**（2026-12-17 使用者確認後實作，P1～P4 已 commit 並 push 到 `feat/electron-live2d-assistant`）。實作時與原計畫的差異：`hl2d-csp-no-quoted-scheme` 範圍從 `src/shared/csp.ts` 放大到 `src/**`＋`electron.vite.config.ts`（只比對字串內帶引號的 scheme，`'blob:'` 當字串分隔符時不會誤中，放大不增加誤報）；`hl2d-no-dirname-triple-climb` 範圍加上 `src/utility/**`（utility 也是同一個 `out/main` 輸出目錄）。
 
 ## 0. 問題
 

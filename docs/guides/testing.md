@@ -10,7 +10,7 @@
 | L0 | `npm run test:watch` | vitest watch | 改單一模組時盯著跑 |
 | L1 | `npm test` | `vitest run`：全部純邏輯單元測試 | 每個 commit 前 |
 | L1 | `npm run build` | electron-vite 建置 main／preload／renderer | 每個 commit 前 |
-| L2 | `bash ../Rushia_on/scripts/lint.sh hearmes_live2D` | ruff、ast-grep、行數／資料夾檔數上限、同步檔檢查 | 每個 commit 前 |
+| L2 | `bash ../Rushia_on/scripts/lint.sh hearmes_live2D` | ruff、ast-grep（含專案 TS 規則 `rules/hl2d-*.yml`：紅線與踩雷守門，慣例見 `sgconfig.yml`、對照見 `docs/guides/pitfalls.md`）、行數／資料夾檔數上限、同步檔檢查 | 每個 commit 前 |
 | — | `npm run dev` | 開真實視窗（需要 `.env`） | 人工驗收 |
 
 ## 測試寫在哪
