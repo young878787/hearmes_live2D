@@ -1,0 +1,84 @@
+# =============================================================================
+# desktop-pet profile 的 config.yaml 範本
+#
+# 目的位置：~/.hermes/profiles/desktop-pet/config.yaml
+#
+# ⚠️ 這是「要合併進去」的片段，不是「可以整個覆蓋」的檔案。
+#    Hermes 的 config.yaml 還有 model／provider／terminal 等設定，
+#    由 `desktop-pet setup` 或 `desktop-pet config set ...` 產生。
+#    整個覆蓋會把模型設定洗掉。YAML 同一個頂層索引出現兩次會互相蓋掉，
+#    合併時請把下面的段落插進既有檔案，不要重複寫 `agent:` 或 `mcp_servers:`。
+#
+# 敏感值一律用 ${ENV_VAR}，定義在 desktop-pet.env.example（部署時改名成 .env）。
+# ${VAR} 由 Hermes 在連線 MCP server 時從環境變數解析（含 profile 的 .env），
+# 所以 token 不會出現在 config.yaml 裡。
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1. 停用遠端主機上的 terminal／檔案類工具
+# -----------------------------------------------------------------------------
+# 為什麼一定要停：本專案走 Hermes 的 API Server（Runs API），而 API Server 適用的
+# 平台 toolset `hermes-api-server` 預設「除了 clarify／send_message／tts 之外全部保留」，
+# 也就是包含 terminal、file。desktop-pet 的存在意義是「大腦在遠端、手在筆電上」，
+# 遠端不該有任何能在伺服器上執行命令或改檔案的工具。
+#
+# agent.disabled_toolsets 是官方文件「Global Toolset Disable」的欄位：
+# 它在各平台的工具設定（`hermes tools` 寫入的 platform_toolsets）**之後**生效，
+# 列在這裡的 toolset 一定被移除。空清單或不寫＝不作動。
+agent:
+  disabled_toolsets:
+    - terminal          # shell 命令與背景程序（process_manage 也在這個 toolset）
+    - file              # read_file／write_file／patch／search_files
+    - code_execution    # execute_code：執行 Python 腳本，一併停避免繞過上面兩項
+    - computer_use      # 遠端桌面控制（點滑鼠、打字、擷取遠端畫面）
+
+# 以下 toolset 不屬於「遠端終端類」，本範本刻意**不**停用，要停哪些是產品決定：
+#   browser         遠端主機的瀏覽器自動化（browser_exec 依賴 terminal toolset，
+#                   停了 terminal 之後它本來就不會註冊）
+#   web／search     由遠端主機發出的網路搜尋與抓頁
+#   delegation      子 agent（會繼承同一份 disabled_toolsets）
+#   cronjob         遠端排程
+#   memory          跨 session 記憶（總體計畫要長期記憶，預設保留）
+#   session_search  搜尋歷史 session
+#   skills          管理 skill 檔
+#   messaging       對外發訊息
+#   tts             Hermes 自帶的 TTS（本專案用遠端 irodori-tts，這個用不到，可停）
+# 要停就往上面的 agent.disabled_toolsets 加名稱，名稱見官方 Toolsets Reference。
+
+# -----------------------------------------------------------------------------
+# 2. 本機 MCP Server（Electron Main 內建，經 WireGuard 反向掛載）
+# -----------------------------------------------------------------------------
+# 這是「手在筆電上」的唯一通道。6 個工具全部由本機 Electron 提供，
+# 遠端沒有任何本機檔案或終端工具（見上面第 1 節）。
+mcp_servers:
+  desktop_pet:
+    # 本機 wg IP＋埠＋端點路徑。
+    # 待確認：本機 Local MCP Server（S8）實際的 Streamable HTTP 端點路徑。
+    # 填法範例：http://<本機 wg IP>:8765/<路徑>（IP 與埠別寫死，放進 .env）
+    url: "${DESKTOP_PET_MCP_URL}"
+
+    headers:
+      Authorization: "Bearer ${DESKTOP_PET_MCP_TOKEN}"
+
+    # 2 秒。筆電休眠或關機時，本機 wg IP 沒有回應，預設 60 秒會把遠端拖住；
+    # 這個值同時限制 MCP initialize 交手的時間。
+    connect_timeout: 2
+
+    tools:
+      # 白名單：只註冊這 6 個。名稱要用 MCP server 自己公布的**原始工具名**，
+      # 不是 Hermes 註冊後的前綴版本（前綴格式各版本不同，不要依賴它）。
+      include:
+        - local_get_clipboard
+        - local_set_clipboard
+        - local_open_url_or_app
+        - local_capture_screen
+        - local_read_workspace_file
+        - local_notify
+      # 本機 MCP 沒有 resources／prompts，關掉免得 Hermes 註冊多餘的 wrapper 工具。
+      resources: false
+      prompts: false
+
+    # 待確認：單次工具呼叫的逾時（欄位名 timeout，預設 120 秒）要不要調短。
+    # 筆電在呼叫中途休眠時，短逾時可以早一點放棄；代價是慢的工具（截圖）容易逾時。
+    # 要設就取消下面這行的註解：
+    # timeout: 30
