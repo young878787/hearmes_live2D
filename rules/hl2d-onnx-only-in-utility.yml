@@ -1,0 +1,29 @@
+id: hl2d-onnx-only-in-utility
+language: typescript
+severity: error
+message: ONNX 推論套件只能在 utility process（src/utility/**）載入（AGENTS.md 紅線 3）
+note: |
+  為什麼：VAD／ASR／Smart Turn 的推論會吃滿 CPU，放進 Main 或 Renderer 會讓 Live2D 掉幀、IPC 卡住。
+  正確做法：推論寫在 src/utility/**，Main 只透過 utility-bridge 收發訊息，Renderer 完全不碰。
+files:
+  - "src/**/*.ts"
+  - "electron.vite.config.ts"
+ignores:
+  - "src/utility/**"
+  - "tests/**"
+rule:
+  any:
+    - kind: import_statement
+      has:
+        field: source
+        regex: ^['"](onnxruntime-node|onnxruntime-web|onnxruntime-common|sherpa-onnx-node|sherpa-onnx)(/[^'"]*)?['"]$
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            regex: ^(import|require)$
+        - has:
+            field: arguments
+            has:
+              kind: string
+              regex: ^['"](onnxruntime-node|onnxruntime-web|onnxruntime-common|sherpa-onnx-node|sherpa-onnx)(/[^'"]*)?['"]$

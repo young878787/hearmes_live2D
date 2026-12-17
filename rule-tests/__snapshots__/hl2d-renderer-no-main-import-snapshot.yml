@@ -1,0 +1,60 @@
+id: hl2d-renderer-no-main-import
+snapshots:
+  "const mod = await import('../../main/env')\n":
+    labels:
+    - source: import('../../main/env')
+      style: primary
+      start: 18
+      end: 42
+    - source: import
+      style: secondary
+      start: 18
+      end: 24
+    - source: "'../../main/env'"
+      style: secondary
+      start: 25
+      end: 41
+    - source: "'../../main/env'"
+      style: secondary
+      start: 25
+      end: 41
+  "import type { TranslateConfig } from '../../main/voice/translator'\n":
+    labels:
+    - source: import type { TranslateConfig } from '../../main/voice/translator'
+      style: primary
+      start: 0
+      end: 66
+    - source: "'../../main/voice/translator'"
+      style: secondary
+      start: 37
+      end: 66
+  "import { ipcRenderer } from 'electron'\n":
+    labels:
+    - source: import { ipcRenderer } from 'electron'
+      style: primary
+      start: 0
+      end: 38
+    - source: "'electron'"
+      style: secondary
+      start: 28
+      end: 38
+  "import { loadEnv } from '../../main/env'\n":
+    labels:
+    - source: import { loadEnv } from '../../main/env'
+      style: primary
+      start: 0
+      end: 40
+    - source: "'../../main/env'"
+      style: secondary
+      start: 24
+      end: 40
+  "import { readFile } from 'node:fs/promises'\n":
+    labels:
+    - source: import { readFile } from 'node:fs/promises'
+      style: primary
+      start: 0
+      end: 43
+    - source: "'node:fs/promises'"
+      style: secondary
+      start: 25
+      end: 43

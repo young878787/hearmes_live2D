@@ -1,0 +1,21 @@
+id: hl2d-renderer-no-main-import
+valid:
+  - |
+    import { CSP } from '@shared/csp'
+  - |
+    import { startApp } from '../src/main'
+  - |
+    import type { CueId } from '@shared/types'
+  - |
+    import { createLive2dStage } from '../live2d/stage'
+invalid:
+  - |
+    import { loadEnv } from '../../main/env'
+  - |
+    import type { TranslateConfig } from '../../main/voice/translator'
+  - |
+    import { ipcRenderer } from 'electron'
+  - |
+    import { readFile } from 'node:fs/promises'
+  - |
+    const mod = await import('../../main/env')

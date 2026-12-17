@@ -1,0 +1,38 @@
+id: hl2d-renderer-no-network
+snapshots:
+  "const res = await fetch('http://10.0.0.1:8642/v1/runs')\n":
+    labels:
+    - source: fetch('http://10.0.0.1:8642/v1/runs')
+      style: primary
+      start: 18
+      end: 55
+  "const res = await window.fetch(url, { method: 'POST' })\n":
+    labels:
+    - source: "window.fetch(url, { method: 'POST' })"
+      style: primary
+      start: 18
+      end: 55
+  "const sse = new EventSource(url)\n":
+    labels:
+    - source: new EventSource(url)
+      style: primary
+      start: 12
+      end: 32
+  "const ws = new WebSocket('ws://127.0.0.1:8765')\n":
+    labels:
+    - source: new WebSocket('ws://127.0.0.1:8765')
+      style: primary
+      start: 11
+      end: 47
+  "const xhr = new XMLHttpRequest()\n":
+    labels:
+    - source: new XMLHttpRequest()
+      style: primary
+      start: 12
+      end: 32
+  "navigator.sendBeacon(url, body)\n":
+    labels:
+    - source: navigator.sendBeacon(url, body)
+      style: primary
+      start: 0
+      end: 31

@@ -1,0 +1,21 @@
+id: hl2d-renderer-no-network
+language: typescript
+severity: error
+message: Renderer 不打任何網路，HTTP／WebSocket 一律在 Main（AGENTS.md 紅線 2）
+note: |
+  為什麼：Renderer 拿不到機密，也不該直接連 Hermes／翻譯／TTS；CSP connect-src 只開 'self' 與 asset:，
+  這條規則在 lint 階段先擋，不用等到執行時才被 CSP 擋下。
+  正確做法：在 Main 實作 client（src/main/**），經 preload 的 IPC 把結果送到 Renderer。
+files:
+  - "src/renderer/**/*.ts"
+ignores:
+  - "tests/**"
+rule:
+  any:
+    - pattern: fetch($$$)
+    - pattern: window.fetch($$$)
+    - pattern: globalThis.fetch($$$)
+    - pattern: navigator.sendBeacon($$$)
+    - pattern: new XMLHttpRequest($$$)
+    - pattern: new WebSocket($$$)
+    - pattern: new EventSource($$$)

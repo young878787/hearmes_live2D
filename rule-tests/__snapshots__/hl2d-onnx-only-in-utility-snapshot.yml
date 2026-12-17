@@ -1,0 +1,68 @@
+id: hl2d-onnx-only-in-utility
+snapshots:
+  "const ort = await import('onnxruntime-node')\n":
+    labels:
+    - source: import('onnxruntime-node')
+      style: primary
+      start: 18
+      end: 44
+    - source: import
+      style: secondary
+      start: 18
+      end: 24
+    - source: "'onnxruntime-node'"
+      style: secondary
+      start: 25
+      end: 43
+    - source: "'onnxruntime-node'"
+      style: secondary
+      start: 25
+      end: 43
+  "const sherpa = require('sherpa-onnx-node')\n":
+    labels:
+    - source: require('sherpa-onnx-node')
+      style: primary
+      start: 15
+      end: 42
+    - source: require
+      style: secondary
+      start: 15
+      end: 22
+    - source: "'sherpa-onnx-node'"
+      style: secondary
+      start: 23
+      end: 41
+    - source: "'sherpa-onnx-node'"
+      style: secondary
+      start: 23
+      end: 41
+  "import * as ort from 'onnxruntime-node'\n":
+    labels:
+    - source: import * as ort from 'onnxruntime-node'
+      style: primary
+      start: 0
+      end: 39
+    - source: "'onnxruntime-node'"
+      style: secondary
+      start: 21
+      end: 39
+  "import type { InferenceSession } from 'onnxruntime-web'\n":
+    labels:
+    - source: import type { InferenceSession } from 'onnxruntime-web'
+      style: primary
+      start: 0
+      end: 55
+    - source: "'onnxruntime-web'"
+      style: secondary
+      start: 38
+      end: 55
+  "import { Vad } from 'sherpa-onnx-node'\n":
+    labels:
+    - source: import { Vad } from 'sherpa-onnx-node'
+      style: primary
+      start: 0
+      end: 38
+    - source: "'sherpa-onnx-node'"
+      style: secondary
+      start: 20
+      end: 38

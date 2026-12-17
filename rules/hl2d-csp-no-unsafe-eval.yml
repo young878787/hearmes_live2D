@@ -1,0 +1,15 @@
+id: hl2d-csp-no-unsafe-eval
+language: typescript
+severity: error
+message: CSP 不得加 'unsafe-eval'（安全紅線；pitfalls.md 第 8 條）
+note: |
+  為什麼：放寬 eval 會讓任何注入的字串都能當程式執行，Renderer 的 sandbox 防線就破了。
+  正確做法：Pixi v8 需要 eval 時改掛 polyfill：在建立 Application 前 `import 'pixi.js/unsafe-eval'`，CSP 保持不變。
+files:
+  - "src/**/*.ts"
+  - "electron.vite.config.ts"
+ignores:
+  - "tests/**"
+rule:
+  kind: string_fragment
+  regex: "'unsafe-eval'"

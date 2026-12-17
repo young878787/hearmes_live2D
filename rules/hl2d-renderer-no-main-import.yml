@@ -1,0 +1,27 @@
+id: hl2d-renderer-no-main-import
+language: typescript
+severity: error
+message: Renderer 不得 import Main、electron 或 Node 內建模組（AGENTS.md 紅線 1）
+note: |
+  為什麼：機密只在 Main（.env），Renderer 跑在 sandbox，一旦 import Main 的模組就可能把 key 打包進前端。
+  正確做法：共用型別／常數放 src/shared/（@shared），Renderer 需要的資料經 preload 的 IPC 取得。
+files:
+  - "src/renderer/**/*.ts"
+ignores:
+  - "tests/**"
+rule:
+  any:
+    - kind: import_statement
+      has:
+        field: source
+        regex: ^['"](electron|node:[^'"]*|(\.\./)+main(/[^'"]*)?)['"]$
+    - kind: call_expression
+      all:
+        - has:
+            field: function
+            regex: ^(import|require)$
+        - has:
+            field: arguments
+            has:
+              kind: string
+              regex: ^['"](electron|node:[^'"]*|(\.\./)+main(/[^'"]*)?)['"]$

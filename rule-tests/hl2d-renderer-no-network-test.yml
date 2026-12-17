@@ -1,0 +1,21 @@
+id: hl2d-renderer-no-network
+valid:
+  - |
+    const buffer = await window.hermes.tts.next()
+  - |
+    const audio = await context.decodeAudioData(wav)
+  - |
+    socket.send(data)
+invalid:
+  - |
+    const res = await fetch('http://10.0.0.1:8642/v1/runs')
+  - |
+    const res = await window.fetch(url, { method: 'POST' })
+  - |
+    const xhr = new XMLHttpRequest()
+  - |
+    const ws = new WebSocket('ws://127.0.0.1:8765')
+  - |
+    const sse = new EventSource(url)
+  - |
+    navigator.sendBeacon(url, body)

@@ -1,0 +1,16 @@
+id: hl2d-csp-no-unsafe-eval
+valid:
+  - |
+    import 'pixi.js/unsafe-eval'
+  - |
+    const DIRECTIVES = ["script-src 'self' asset: blob:"]
+  - |
+    // CSP 沒有 'unsafe-eval'，所以要掛 polyfill
+    const ok = true
+invalid:
+  - |
+    const DIRECTIVES = ["script-src 'self' 'unsafe-eval' asset:"]
+  - |
+    const csp = `script-src 'self' 'unsafe-eval'`
+  - |
+    const value = "default-src 'self'; script-src 'unsafe-eval'"

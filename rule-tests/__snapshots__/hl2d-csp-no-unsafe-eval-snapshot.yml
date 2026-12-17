@@ -1,0 +1,20 @@
+id: hl2d-csp-no-unsafe-eval
+snapshots:
+  "const DIRECTIVES = [\"script-src 'self' 'unsafe-eval' asset:\"]\n":
+    labels:
+    - source: "script-src 'self' 'unsafe-eval' asset:"
+      style: primary
+      start: 21
+      end: 59
+  "const csp = `script-src 'self' 'unsafe-eval'`\n":
+    labels:
+    - source: script-src 'self' 'unsafe-eval'
+      style: primary
+      start: 13
+      end: 44
+  "const value = \"default-src 'self'; script-src 'unsafe-eval'\"\n":
+    labels:
+    - source: default-src 'self'; script-src 'unsafe-eval'
+      style: primary
+      start: 15
+      end: 59

@@ -1,0 +1,18 @@
+id: hl2d-onnx-only-in-utility
+valid:
+  - |
+    import { utilityProcess } from 'electron'
+  - |
+    // 原生 addon（sherpa-onnx-node）由 utility process 載入
+    const child = utilityProcess.fork(scriptPath)
+invalid:
+  - |
+    import * as ort from 'onnxruntime-node'
+  - |
+    import { Vad } from 'sherpa-onnx-node'
+  - |
+    import type { InferenceSession } from 'onnxruntime-web'
+  - |
+    const sherpa = require('sherpa-onnx-node')
+  - |
+    const ort = await import('onnxruntime-node')
