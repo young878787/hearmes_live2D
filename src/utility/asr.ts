@@ -137,7 +137,7 @@ export class AsrSession {
   }
 
   /**
-   * 把 ready 的幀解掉；有new文字就回傳結果，否則回傳 `null`。
+   * 把 ready 的幀解掉；有新文字就回傳結果，否則回傳 `null`。
    * 回傳 `null` 不代表沒做事：可能只是還沒累積到一幀。
    */
   decode(): AsrDecodeResult | null {
@@ -163,6 +163,10 @@ export class AsrSession {
     const result = this.recognizer.getResult(this.stream)
     this.stream = this.recognizer.createStream()
     this.lastReported = ''
+    // 收尾結束要把護欄拆掉：`finalizing` 是「正在收尾」的護欄，不是「收過一次尾」。
+    // 漏掉這行的話，第一個 VAD 段結算之後 `push()` 全部被吞掉、`decode()` 永遠回 null，
+    // 也就是**講第二句開始就再也聽不到任何字**（實機驗證時就是這樣，第一句正常、之後全空）。
+    this.finalizing = false
     const text = result.text
     if (text.length === 0) return null
     return { text, elapsedMs: this.elapsedMs, isFinal: true }

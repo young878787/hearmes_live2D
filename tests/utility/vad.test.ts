@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import { VAD_THRESHOLD, VAD_WINDOW_SAMPLES } from '../../src/utility/constants'
-import { VadWindowAccumulator, buildVadConfig, describeError, pickVadConstructor } from '../../src/utility/vad'
+import {
+  SherpaVadRunner,
+  VadWindowAccumulator,
+  buildVadConfig,
+  describeError,
+  pickVadConstructor
+} from '../../src/utility/vad'
 
 /**
  * `VadWindowAccumulator` 是 S4 裡少數能脫離原生 addon 測試的部分，
@@ -151,5 +157,53 @@ describe('pickVadConstructor', () => {
   it('非物件輸入回 null', () => {
     expect(pickVadConstructor(null)).toBeNull()
     expect(pickVadConstructor('sherpa')).toBeNull()
+  })
+})
+
+/**
+ * `SherpaVadRunner.drain()` 只有一行容易踩雷：sherpa 的 `front()` 預設值是
+ * `enableExternalBuffer = true`，那需要建立 VAD 時掛 external buffer helper。
+ * 我們沒掛，native 會直接拋「External buffers are not allowed」——而這個例外發生在
+ * utility process 裡，會把整條語音引擎弄掛（實機驗證時就是這樣，只聽一句話就當機）。
+ */
+describe('SherpaVadRunner：drain 的 front 呼叫', () => {
+  /** 只記錄呼叫參數的假 VAD；佇列放一段就空。 */
+  function fakeVad(segments: Array<{ start: number; samples: Float32Array }>) {
+    const calls: Array<boolean | undefined> = []
+    let index = 0
+    return {
+      calls,
+      vad: {
+        acceptWaveform: () => undefined,
+        isDetected: () => false,
+        isEmpty: () => index >= segments.length,
+        front: (enableExternalBuffer?: boolean) => {
+          calls.push(enableExternalBuffer)
+          return segments[index] ?? { start: 0, samples: new Float32Array(0) }
+        },
+        pop: () => {
+          index += 1
+        },
+        clear: () => undefined,
+        reset: () => undefined
+      }
+    }
+  }
+
+  it('front() 一定要傳 false（用預設值會被 native 拒絕並弄掛 process）', () => {
+    const samples = new Float32Array(8)
+    const { calls, vad } = fakeVad([{ start: 0, samples }])
+    const runner = new SherpaVadRunner(vad as never)
+
+    expect(runner.drain()).toHaveLength(1)
+    expect(calls).toEqual([false])
+  })
+
+  it('領完後回傳空陣列，不會無限迴圈', () => {
+    const { vad } = fakeVad([{ start: 0, samples: new Float32Array(4) }])
+    const runner = new SherpaVadRunner(vad as never)
+
+    expect(runner.drain()).toHaveLength(1)
+    expect(runner.drain()).toHaveLength(0)
   })
 })

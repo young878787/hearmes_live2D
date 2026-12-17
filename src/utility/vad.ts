@@ -174,7 +174,11 @@ export class SherpaVadRunner {
   drain(): VadSegment[] {
     const out: VadSegment[] = []
     while (!this.vad.isEmpty()) {
-      const front = this.vad.front()
+      // `false`：sherpa 的預設值是 `true`，那表示回傳**指進 VAD 內部緩衝的 view**，
+      // 需要建立時有掛 external buffer helper；我們沒掛，native 直接拋
+      // 「External buffers are not allowed」把整個 utility process 弄掛（實機驗證時就是這樣）。
+      // 而且下面馬上 `pop()`，view 也會立刻失效，所以本來就必須用 false 讓它複製出來。
+      const front = this.vad.front(false)
       // 佇列空時 front() 仍可能回傳物件，用 samples.length 判空比只信 isEmpty 穩。
       if (!front || front.samples.length === 0) break
       out.push({ start: front.start, samples: front.samples })

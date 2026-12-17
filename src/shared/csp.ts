@@ -8,7 +8,11 @@
 
 const DIRECTIVES = [
   "default-src 'self'",
-  "script-src 'self' asset:",
+  // `blob:` 只給 AudioWorklet：收音的 processor 原始碼是內嵌字串，執行時用 Blob URL
+  // 交給 `audioWorklet.addModule()`（見 `src/renderer/audio/capture.ts`）。
+  // 少了它主控台只會說 worklet 載不進去、狀態列顯示「收音失敗」，看不出是 CSP。
+  // 這不開放任何網路來源：blob: 是同源、由本頁自己建立的內容。
+  "script-src 'self' asset: blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: asset:",
   "font-src 'self' data:",

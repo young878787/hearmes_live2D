@@ -63,7 +63,10 @@ const MANUAL = [
     file: 'vendor/cubism/live2dcubismcore.js',
     hint:
       '到 Live2D 官方下載頁（live2d.com 的 Cubism Core for Web）同意條款後下載，解壓縮取其中的 core 腳本；' +
-      '官方包內的檔名是 live2dcubismcore.min.js，改名成 live2dcubismcore.js 再放進來（本專案只認這個檔名）',
+      '官方包內的檔名是 live2dcubismcore.min.js，改名成 live2dcubismcore.js 再放進來（本專案只認這個檔名）。' +
+      '**版本要用 Cubism SDK for Web 5-r.4**（https://cubism.live2d.com/sdk-web/bin/CubismSdkForWeb-5-r.4.zip）：' +
+      '6.x 的 core 把 renderOrders 之類移到 Model 而不是 Drawables，untitled-pixi-live2d-engine@1.5.3 讀不到，' +
+      '模型會算繪到一半拋 "Cannot read properties of undefined (reading \'0\')"（上游 issue #11）',
     check: path.join(root, 'vendor', 'cubism', 'live2dcubismcore.js')
   },
   {
