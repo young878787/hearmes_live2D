@@ -71,7 +71,7 @@ flowchart TD
 - Renderer 收到 `idle` cue 時若播放器還 `busy`（解碼、播放或排隊中），等 `onIdle` 才套用。
 - 打斷（`interrupt`）同時把 run 狀態設回 `idle`：舊串流的終止事件不會再被處理。
 - 打斷後舊 epoch 的封包**一律丟棄、不補播**（紅線 6）；Renderer 收到 `chat:clear` 就停止播放並把嘴閉起來。
-- 過場音：run 進行中且**尚未送出任何句子**時，每 `FILLER_IDLE_MS`（800）播一條 `assets/fillers/*.wav`；送出句子後就停。檔案不存在時靜默跳過（不進版控，要先跑 `npm run gen:fillers`）。
+- 過場音：run 進行中且**尚未送出任何句子**時，安靜滿 `FILLER_IDLE_MS`（800）播一條 `assets/fillers/*.wav`，播完再安靜 800ms 才播下一條；送出句子後就停。檔案不存在時靜默跳過（不進版控，要先跑 `npm run gen:fillers`）。
 - 圖中 `EpochGate.interrupt` 的入口是 G 節的 `speech:sustained`（VAD 持續人聲 ≥ `BARGE_IN_SPEECH_MS` 200ms）；閒置時開口說話不會有任何副作用，因為 `interrupt()` 在沒有進行中的輪次時直接返回。
 
 ## G. 收音與輪次判定

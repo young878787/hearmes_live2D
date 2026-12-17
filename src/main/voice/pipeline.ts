@@ -152,12 +152,13 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     }
   }
 
-  function armFillerTimer(active: ActiveRun): void {
+  /** `playingMs` 是剛送出那條過場音的長度：要等它播完才開始算安靜時間。 */
+  function armFillerTimer(active: ActiveRun, playingMs = 0): void {
     if (fillers === undefined || active.spoke) return
     clearFillerTimer(active)
     active.fillerTimer = setTimeout(() => {
       void playFiller(active)
-    }, FILLER_IDLE_MS)
+    }, playingMs + FILLER_IDLE_MS)
     // 不要為了過場音吊住 event loop。
     active.fillerTimer.unref?.()
   }
@@ -166,6 +167,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     if (!gate.isCurrent(active.epoch) || active.spoke) return
     // 只有要出聲的模式才播；而且過場音要等檔案讀完（第一次用到時才讀）。
     if (!wantsVoice(mode()) || !voiceEnabled()) return
+    let playingMs = 0
     try {
       await fillers?.load()
       if (!gate.isCurrent(active.epoch) || active.spoke) return
@@ -173,11 +175,12 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       if (track === null || track === undefined) return
       log.info('播放過場音', { epoch: active.epoch, name: track.name })
       sink.send('chat:filler', { wav: track.wav, durationMs: track.durationMs })
+      playingMs = track.durationMs
     } catch (error) {
       log.warn('過場音失敗', { message: errorMessage(error) })
     }
-    // 還是沒有語音：800ms 後再考慮下一條。
-    armFillerTimer(active)
+    // 這條播完還是沒有語音：再安靜 800ms 才考慮下一條，否則會在 Renderer 越排越長。
+    armFillerTimer(active, playingMs)
   }
 
   // ── §1.7 時間戳 ──────────────────────────────────────────

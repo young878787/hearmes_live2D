@@ -510,6 +510,27 @@ describe('語音管線：§1.7 時間戳與過場音', () => {
 })
 
 describe('語音管線：idle、預熱與停止', () => {
+  it('下一條過場音要等上一條播完，再安靜 800ms', async () => {
+    vi.useFakeTimers()
+    const track: FillerTrack = { name: 'checking.wav', wav: new ArrayBuffer(8), durationMs: 3_000 }
+    const { pipeline, sink } = createHarness({
+      fillers: { load: async () => [track], pick: () => track, size: 1 }
+    })
+    void pipeline.sendText('查一下')
+    await flush()
+
+    await vi.advanceTimersByTimeAsync(800)
+    await flush(30)
+    await vi.advanceTimersByTimeAsync(3_000 + 800 - 1)
+    await flush(30)
+    expect(pick(sink, 'chat:filler')).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(1)
+    await flush(30)
+    expect(pick(sink, 'chat:filler')).toHaveLength(2)
+    pipeline.dispose()
+  })
+
   it('run.completed 後表情回到 idle', async () => {
     const { pipeline, sink, hermes } = createHarness()
     void pipeline.sendText('查一下')
