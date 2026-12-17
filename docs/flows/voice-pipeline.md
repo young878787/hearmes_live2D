@@ -10,7 +10,8 @@
 flowchart TD
     Send["ipc：app:send-text"] --> Epoch["EpochGate.beginTurn：epoch 進位"]
     Epoch --> Clear["舊 epoch 作廢：清佇列＋hub.send chat:clear"]
-    Clear --> Run["hermes.run：POST /v1/runs ＋ SSE"]
+    Clear --> User["hub.send chat:user（使用者的話）"]
+    User --> Run["hermes.run：POST /v1/runs ＋ SSE"]
     Run --> Event{"事件型別"}
     Event -- "message.delta／message.interim" --> Split["splitDualTrack：卡片｜口語"]
     Split --> Card["✅ hub.send chat:card"]

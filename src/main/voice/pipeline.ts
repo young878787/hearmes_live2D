@@ -441,6 +441,8 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       runId: null
     }
     current = active
+    // 排在 chat:clear 之後：Renderer 先收掉上一輪，再開這一輪的泡泡與紀錄。
+    sink.send('chat:user', { epoch, text })
     sink.setRunState('running')
     // 排在 cancelCurrent 之後：它會 abortAll，先預熱會立刻被中止。
     if (voiceEnabled() && now() - lastTtsAt > PREWARM_IDLE_MS) {

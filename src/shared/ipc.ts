@@ -99,6 +99,8 @@ export interface RendererEventMap {
   'app:asr': { text: string; final: boolean }
   'app:approval': ApprovalRequest
   'app:mcp': McpStatus
+  /** 新的一輪開始：使用者送出的話（打字或語音），泡泡與對話紀錄用。 */
+  'chat:user': { epoch: number; text: string }
   'chat:delta': { epoch: number; seq: number; text: string }
   'chat:sentence': SentencePayload
   'chat:filler': FillerPayload

@@ -510,6 +510,25 @@ describe('語音管線：§1.7 時間戳與過場音', () => {
 })
 
 describe('語音管線：idle、預熱與停止', () => {
+  it('每一輪先清掉上一輪，再送出使用者的話', async () => {
+    const { pipeline, sink, hermes } = createHarness()
+    void pipeline.sendText('第一句')
+    await flush()
+    hermes.streams[0].end()
+    await flush()
+
+    void pipeline.sendText('第二句')
+    await flush()
+
+    const order = sink.events.filter((item) => item.event === 'chat:clear' || item.event === 'chat:user')
+    expect(order.map((item) => [item.event, item.payload])).toEqual([
+      ['chat:user', { epoch: 1, text: '第一句' }],
+      ['chat:clear', { epoch: 2 }],
+      ['chat:user', { epoch: 2, text: '第二句' }]
+    ])
+    pipeline.dispose()
+  })
+
   it('播過一條過場音就冷卻：播完後 FILLER_COOLDOWN_MS 內不再播', async () => {
     vi.useFakeTimers()
     const track: FillerTrack = { name: 'checking.wav', wav: new ArrayBuffer(8), durationMs: 1_000 }
