@@ -4,8 +4,9 @@
 
 ## 專案與北極星
 
-<一段話：這是什麼、主要流程>
-**目標：<例如 快、準>。** 任何改動都要先問：<會不會讓 X 變差？>。衝突時 <誰優先>。
+Hermes Live2D 桌面語音助手：本機 Electron（Main 兼任本機後端）負責收音、串流、斷句、翻譯、TTS 調度、Live2D 渲染與本機 MCP 工具；遠端 Hermes 是大腦，irodori-tts 負責發聲，全部走 WireGuard 內網。
+主要流程：`Hermes SSE 中文串流 → 斷句 → 中文轉日文＋語音標籤 → irodori-tts 合成 → 依 (epoch, seq) 播放＋中文泡泡同步`。
+**目標：首音延遲 ≤ 1.5 秒、Live2D ≥ 55fps、機密不外洩。** 任何改動都要先問：會不會讓首音變慢、讓幀率掉下去、讓 Renderer 拿到機密？衝突時「不卡渲染、不洩漏機密」優先於功能便利。
 
 ## 文件地圖
 
@@ -16,23 +17,41 @@
 | 為什麼這樣做；ADR 只記理由 | 先看索引 `docs/decisions/README.md`，再開 `docs/decisions/NNNN-*.md` |
 | 守則全文（**現行規則以此為準**）、常見修改 | `docs/guides/coding-style.md` |
 | 測試指令、分層節奏 | `docs/guides/testing.md` |
-| Lint 設定與自訂規則、CI | `<設定檔清單>`、`.github/workflows/lint.yml` |
+| 語音標籤寫法（翻譯提示詞的依據） | `docs/guides/voice-tags.md` |
+| 系統總體計畫（產品面） | `docs/hermes_live2d.md` |
+| Lint 設定與自訂規則、CI | `tsconfig.node.json`、`tsconfig.web.json`、`vitest.config.ts`、`.env.example`、`.github/workflows/lint.yml` |
 | 計畫：進行中 `docs/plans/active/`，結案 `docs/plans/completed/`（不刪） | 新計畫用 `YYYY-MM-DD-slug.md` |
 
 修改或推翻決定時先問使用者，再新增一份 ADR、在舊 ADR 的狀態行補註「被 NNNN 修改／取代」，同一個 commit 更新索引與 coding-style。
 
 ## 常用指令
 
-（L0 改什麼跑什麼、L1 單元＋流程、L2 全部、lint 全套，每行附說明）
+```bash
+npm run typecheck   # L0：tsc --noEmit（node＋web 兩份 tsconfig）
+npm test            # L1：vitest run，只跑純邏輯單元測試
+npm run test:watch  # L0：改哪個模組就盯哪個測試
+npm run build       # L1：electron-vite 建置 main／preload／renderer
+npm run dev         # 人工：開透明視窗（需要 .env）
+npm run package     # L2：electron-builder 打包 dmg＋nsis
+bash ../Rushia_on/scripts/lint.sh hearmes_live2D   # L2：lint 全套（commit 前必跑）
+```
 
 ## 紅線（細節見 coding-style.md，理由見 ADR；〔擋：…〕是違反時會擋下的檢查）
 
-1. <規則一句話>。（NNNN）〔擋：`rule:<id>`、`test:<路徑>`〕
-2. ...
+1. 機密（Hermes key、TTS key、MCP token、翻譯 key）只在 `.env`，只有 Main Process 可讀；Renderer 一律拿不到。〔擋：人工review＋`src/renderer/**` 不得 import `src/main/**`〕
+2. Renderer 不打任何網路：所有 HTTP（Hermes、翻譯、TTS、MCP client）都在 Main。〔擋：CSP `connect-src 'self'`，見 `src/shared/csp.ts`〕
+3. ONNX 推論（VAD、ASR、Smart Turn）只能在 utility process，不得進 Renderer 或 Main thread。〔擋：人工review〕
+4. 網路請求一律有逾時；翻譯與 TTS 超過 8 秒就放棄那一句，泡泡照樣顯示。〔擋：`tests/voice/**`〕
+5. `.env`、`models/`、`vendor/cubism/`、Live2D 模型不得進版控。〔擋：`git ls-files` 檢查，見計畫 V6〕
+6. 打斷（barge-in）後舊 `epoch` 的封包一律丟棄，不補播。〔擋：`tests/epoch/**`〕
+7. commit 前 lint 全套 0 違規；不放寬 lint 設定或自訂規則。
 
 ## 不要碰
 
-- <唯讀目錄、獨立 repo、不入版控的路徑、個人設定>
+- `models/`、`vendor/cubism/`：授權資產，只用 `scripts/fetch-assets` 下載，不入版控。
+- `.env`：本機機密，只提交 `.env.example`。
+- `lint-sync.sha256` 列出的檔案（`scripts/check_*.py`、`rules/*.yml`、`ruff.base.toml`、`rule-tests/**`）：由個人工具箱同步，要改就改工具箱再跑 `sync-lint.sh`。
+- 遠端 Hermes 主機：本 repo 只放設定範本（`remote/hermes/`），由使用者手動部署。
 
 ## 工作流程
 
@@ -40,7 +59,7 @@
 - 只改需求必要的部分，不順手重構，不新增 dependency；產品行為與驗收標準由使用者決定。
 - 新增行為要新增測試；修 bug 先寫能重現的測試；已知問題用 `xfail(strict=True)` 並寫日期。
 - commit 前 lint 全套必須 0 違規。不得為了過關放寬 lint 設定或自訂規則；確有必要的例外才加壓制註解，並寫原因。
-- CI 沒跑的測試要寫清楚（CI 綠燈 ≠ 全部測試通過）。
+- CI 沒跑的測試要寫清楚（CI 綠燈 ≠ 全部測試通過）：CI 只跑 typecheck＋vitest＋build，GUI、真實遠端、模型推論、人工聽測都要本機跑。
 - 回報分開寫「已實際執行確認」與「尚未驗證」。
 - 改到流程（函式、順序、退回鏈、守門）的 commit 要同時更新 `docs/flows/`。
 - 計畫結案時移到 `docs/plans/completed/`，把仍然有效的決策寫成 ADR，並同步 `ARCHITECTURE.md` 與 flows。

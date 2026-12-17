@@ -1,0 +1,73 @@
+/**
+ * IPC 契約：Main ↔ Preload ↔ Renderer。
+ * Renderer 拿不到任何機密（`contextIsolation`＋`sandbox`＋CSP），只能透過這裡的白名單方法。
+ * 通道名稱直接用字面量，型別由 `RendererEventMap`／`HermesApi` 檢查，避免兩份常數不同步。
+ */
+
+import type { AppMode, CueId, LatencyStamps, RunState, VisualCard } from './types'
+
+/** 一句話連同音訊送到 Renderer（S6b）。`wav` 為 null 時只顯示泡泡、不出聲。 */
+export interface SentencePayload {
+  epoch: number
+  seq: number
+  /** 中文原句，泡泡依 `durationMs` 的速度打出。 */
+  text: string
+  wav: ArrayBuffer | null
+  /** 音訊長度（毫秒），泡泡打字速度＝字數 ÷ 這個值。 */
+  durationMs: number
+  /** 翻譯或 TTS 失敗、逾時：這句不出聲，泡泡照樣顯示（§1.4 失敗退回）。 */
+  fallback: boolean
+  /** 失敗原因，只有 fallback 時有值。 */
+  reason?: string
+}
+
+/** 需要使用者確認的動作（MCP 工具、Hermes approval）。 */
+export interface ApprovalRequest {
+  id: string
+  /** 來源：本機 MCP 工具或 Hermes 的 approval.request。 */
+  source: 'mcp' | 'hermes'
+  title: string
+  detail: string
+}
+
+/** Local MCP Server 狀態，顯示在 UI（§1.6）。 */
+export interface McpStatus {
+  status: 'up' | 'down' | 'disabled'
+  detail?: string
+}
+
+/** Main → Renderer 的事件。 */
+export interface RendererEventMap {
+  'app:state': RunState
+  'app:cue': CueId
+  'app:mode': AppMode
+  'app:error': { message: string }
+  'app:latency': LatencyStamps
+  'app:asr': { text: string; final: boolean }
+  'app:approval': ApprovalRequest
+  'app:mcp': McpStatus
+  'chat:delta': { epoch: number; seq: number; text: string }
+  'chat:sentence': SentencePayload
+  'chat:card': VisualCard
+  'chat:clear': { epoch: number }
+}
+
+export type RendererEventName = keyof RendererEventMap
+export type Unsubscribe = () => void
+
+/** Preload 透過 `contextBridge` 掛到 `window.hermes` 的全部能力。 */
+export interface HermesApi {
+  /** 送出文字訊息（文字輸入框按下送出）。 */
+  sendText(text: string): Promise<void>
+  /** 中斷目前這輪。 */
+  stop(): Promise<void>
+  getMode(): Promise<AppMode>
+  setMode(mode: AppMode): Promise<void>
+  /** Renderer 的 alpha 命中測試結果：透明區要讓滑鼠穿透（S2）。 */
+  setPassthrough(ignoreMouseEvents: boolean): Promise<void>
+  /** 拖曳視窗：Renderer 滑鼠移動的相對量（像素）。 */
+  drag(moveX: number, moveY: number): Promise<void>
+  /** 回答確認氣泡。 */
+  respondApproval(id: string, approved: boolean): Promise<void>
+  on<K extends RendererEventName>(event: K, callback: (payload: RendererEventMap[K]) => void): Unsubscribe
+}

@@ -1,3 +1,51 @@
 # 架構
 
-<模組職責、分層、效能目標；計畫結案時同步>
+Hermes Live2D 桌面助手：本機 Electron 客戶端 ＋ 遠端 Hermes 大腦 ＋ 遠端 irodori-tts 發聲，全部走 WireGuard 內網。
+產品面的完整設計見 [`docs/hermes_live2d.md`](docs/hermes_live2d.md)；實作計畫與驗收見 `docs/plans/`。
+
+## 效能目標（北極星）
+
+| 目標 | 數值 | 量測方式 |
+|---|---|---|
+| 首音延遲 | 中位數 ≤ 1.5 秒（文字送出／判定講完 → 第一句正式語音開始播放） | 計畫 §1.7 的 (a)～(e) 時間戳，R7 |
+| Live2D 幀率 | ≥ 55 fps（閒置與對話中） | R11 |
+| ASR 即時率 | RTF ≤ 0.5 | R5（utility log） |
+| 打斷反應 | 開口到停止播放 ≤ 300ms | R8 |
+
+## 程序分層
+
+| 程序 | 目錄 | 職責 | 禁止 |
+|---|---|---|---|
+| **Main**（本機後端） | `src/main/` | 讀 `.env`；Hermes Runs client（SSE）；斷句 → 翻譯 → 標籤校正 → TTS 的逐句管線；`epoch` 狀態機；Local MCP Server；視窗、托盤、穿透；IPC 中樞 | 不做 ONNX 推論、不渲染 |
+| **Utility**（語音） | `src/utility/` | sherpa-onnx-node 的 Silero VAD＋串流 ASR；onnxruntime-node 的 Smart Turn | 不碰網路與機密 |
+| **Renderer**（透明視窗） | `src/renderer/` | PixiJS＋Live2D 渲染與嘴型；`getUserMedia`（AEC3）收音；播放與泡泡同步；alpha 命中測試 | 拿不到機密、不打網路（CSP `connect-src 'self'`） |
+| **共用** | `src/shared/` | 型別、常數、`.env` 契約、IPC 契約、CSP、logger | 純資料與純函式，不 import `electron`、不做 IO |
+
+依賴方向只允許：`renderer → shared`、`preload → shared`、`main → shared`、`utility → shared`。**`main` 與 `utility` 不得被 `renderer` import**；`shared` 不得 import 任何程序專屬模組。
+
+## 主要資料流
+
+```text
+Hermes SSE（中文串流）
+  → 雙軌切分（口語軌／視覺卡片）
+  → 中文斷句器（第一句搶快，之後依句末標點）
+  → 翻譯器（中文句 → 日文＋語音標籤，OpenAI 相容 chat completions）
+  → 標籤校正器（全形轉半形、小寫、補句首語氣標籤、範圍標籤白名單）
+  → irodori-tts（一句一個請求，chunking 關閉）
+  → 依 (epoch, seq) 排序的播放佇列
+  → Renderer：wav 解碼 → RingBuffer 播放 → RMS 驅動嘴型
+              同時以「字數 ÷ 音長」打出中文泡泡
+```
+
+任何一段失敗或逾時（8 秒）：這句不出聲，中文泡泡照樣顯示，直接下一句。
+
+## 信任邊界
+
+- **機密**：只在 `.env`，只有 Main 讀；Renderer 透過 `contextBridge` 的白名單方法（`src/shared/ipc.ts` 的 `HermesApi`）間接使用。
+- **Renderer 輸入**：IPC 參數在 `src/main/ipc.ts` 一律驗證（型別、長度、枚舉）。
+- **本機 MCP**：只綁本機 wg IP、Bearer token、IP allowlist；`local_read_workspace_file` 限制在 `WORKSPACE_DIR` 內並防 path traversal。
+- **模型與授權資產**：`models/`、`vendor/cubism/` 不進版控，由 `scripts/fetch-assets` 下載。
+
+## 关键决策
+
+見 `docs/decisions/`（結案時補 ADR：Electron Main 兼任後端、WireGuard、`.env` 機密、模型不進 repo）。

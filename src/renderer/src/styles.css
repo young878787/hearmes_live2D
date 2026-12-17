@@ -1,0 +1,66 @@
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: #1f2933;
+  font-family: 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  font-size: 14px;
+  /* 整個視窗預設穿透，只有角色與泡泡所在的區塊才接手滑鼠（S2 的 alpha 命中測試會調整）。 */
+  pointer-events: none;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+}
+
+.bubble {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  max-width: 60%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  pointer-events: auto;
+}
+
+.cards {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 70%;
+  overflow: auto;
+  pointer-events: auto;
+}
+
+.card {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(31 41 51 / 88%);
+  color: #f5f7fa;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.status {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 80%);
+  font-size: 12px;
+  pointer-events: auto;
+}
