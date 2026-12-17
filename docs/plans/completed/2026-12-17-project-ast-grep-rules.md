@@ -1,6 +1,6 @@
 # 專案 ast-grep 規則：把紅線與踩雷紀錄變成 lint
 
-狀態：**已實作**（2026-12-17 使用者確認後實作，P1～P4 已 commit 並 push 到 `feat/electron-live2d-assistant`）。實作時與原計畫的差異：`hl2d-csp-no-quoted-scheme` 範圍從 `src/shared/csp.ts` 放大到 `src/**`＋`electron.vite.config.ts`（只比對字串內帶引號的 scheme，`'blob:'` 當字串分隔符時不會誤中，放大不增加誤報）；`hl2d-no-dirname-triple-climb` 範圍加上 `src/utility/**`（utility 也是同一個 `out/main` 輸出目錄）。
+狀態：**已結案（2026-12-17）**：新增 10 條專案 ast-grep 規則（紅線 4＋踩雷 6），決策見 [ADR 0002](../../decisions/0002-project-ast-grep-rules.md)。使用者 2026-12-17 確認：規則清單、扁平 `rules/`＋`hl2d-` 前綴、紅線 4 不做成規則。實作時與原計畫的差異：`hl2d-csp-no-quoted-scheme` 範圍從 `src/shared/csp.ts` 放大到 `src/**`＋`electron.vite.config.ts`（只比對字串內帶引號的 scheme，放大不增加誤報）；`hl2d-no-dirname-triple-climb` 範圍加上 `src/utility/**`（utility 也是同一個 `out/main` 輸出目錄）。
 
 ## 0. 問題
 
@@ -88,3 +88,16 @@
 - **假設**：ast-grep 0.51.2 的 TypeScript 解析器能處理本 repo 的語法（已實測 `$V.front()` 可命中）。
 - **誤報風險**：`hl2d-no-parentport-close`、`hl2d-translate-body-reasoning-off` 以命名或欄位判斷，未來新增合法寫法時可能誤中；遇到時改規則或依 AGENTS.md 加有原因的壓制註解，不放寬整條。
 - 規則把 2026-12-17 的決定（如 `reasoning_effort: "none"`）固化；決定改變時要同步改規則。
+
+## 7. 實作結果
+
+2026-12-17，分支 `feat/electron-live2d-assistant`（基準 `2f7b816`；P1 `5db6e24`、P2 `0b59382`、P3 `1418e2e`、P4 `3e19579`），已實際執行確認：
+
+| 項目 | 結果 |
+|---|---|
+| A1 規則測試 | `ast-grep test`：13 passed、0 failed（新規則 10 條的 valid 全不命中、invalid 全命中） |
+| A2 現有程式 | `ast-grep scan`：0 命中，未加任何壓制註解 |
+| A3 會咬人 | 10 條逐一在真實程式寫入違規或還原修正，scan 都命中對應 id 與行號；還原後 0 命中、`git diff` 無殘留 |
+| A4 全套 | lint 全套 0 違規；`npm run typecheck` 通過；`npm test` 645 passed |
+| A5 文件 | 連結全部存在；AGENTS／pitfalls 引用的 id 與 `rules/` 一致 |
+| A6 CI | `3e19579`：lint-sync、file-limits、node、ruff、ast-grep 全綠 |

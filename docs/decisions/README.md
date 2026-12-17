@@ -9,6 +9,7 @@ ADR 只記「為什麼」。**現行規則看 `docs/guides/coding-style.md`、`d
 | 編號 | 標題 | 狀態 | 領域 | 被修改／取代 | 強制方式 |
 |---|---|---|---|---|---|
 | [0001](0001-docs-structure.md) | 文件結構 | 採用 | 文件 | — | — |
+| [0002](0002-project-ast-grep-rules.md) | 專案 ast-grep 規則：紅線與踩雷守門 | 採用 | lint | — | `rule:hl2d-*`（10 條）、`npm:test` |
 
 ## 引用寫法
 
