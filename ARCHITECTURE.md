@@ -18,7 +18,7 @@ Hermes Live2D 桌面助手：本機 Electron 客戶端 ＋ 遠端 Hermes 大腦 
 |---|---|---|---|
 | **Main**（本機後端） | `src/main/` | 讀 `.env`；Hermes Runs client（SSE）；斷句 → 翻譯 → 標籤校正 → TTS 的逐句管線；`epoch` 狀態機；Local MCP Server；視窗、托盤、穿透；IPC 中樞 | 不做 ONNX 推論、不渲染 |
 | **Utility**（語音） | `src/utility/` | sherpa-onnx-node 的 Silero VAD＋串流 ASR；onnxruntime-node 的 Smart Turn | 不碰網路與機密 |
-| **Renderer**（透明視窗） | `src/renderer/` | PixiJS＋Live2D 渲染與嘴型；`getUserMedia`（AEC3）收音；播放與泡泡同步；alpha 命中測試 | 拿不到機密、不打網路（CSP `connect-src 'self'`） |
+| **Renderer**（透明視窗） | `src/renderer/` | PixiJS＋Live2D 渲染與嘴型；`getUserMedia`（AEC3）收音；播放與泡泡同步；alpha 命中測試 | 拿不到機密、不打網路（CSP `connect-src 'self' asset:`，`asset:` 是 Main 註冊的本機檔案協定） |
 | **共用** | `src/shared/` | 型別、常數、`.env` 契約、IPC 契約、CSP、logger | 純資料與純函式，不 import `electron`、不做 IO |
 
 依賴方向只允許：`renderer → shared`、`preload → shared`、`main → shared`、`utility → shared`。**`main` 與 `utility` 不得被 `renderer` import**；`shared` 不得 import 任何程序專屬模組。
@@ -46,6 +46,6 @@ Hermes SSE（中文串流）
 - **本機 MCP**：只綁本機 wg IP、Bearer token、IP allowlist；`local_read_workspace_file` 限制在 `WORKSPACE_DIR` 內並防 path traversal。
 - **模型與授權資產**：`models/`、`vendor/cubism/` 不進版控，由 `scripts/fetch-assets` 下載。Renderer 透過 Main 註冊的 `asset://` 協定讀取（`src/main/assets.ts`），只有 `vendor/`、`models/`、`assets/` 三個資料夾讀得到，`.env` 與原始碼不在範圍內。
 
-## 关键决策
+## 關鍵決策
 
 見 `docs/decisions/`（結案時補 ADR：Electron Main 兼任後端、WireGuard、`.env` 機密、模型不進 repo）。

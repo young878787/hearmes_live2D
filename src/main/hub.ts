@@ -3,7 +3,8 @@
  * 各模組（Hermes、語音、MCP）都透過 Hub 對外發事件，不直接抓 BrowserWindow。
  */
 
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, Menu, app, type MenuItemConstructorOptions } from 'electron'
+import { MODE_LABELS, MODE_ORDER } from '@shared/constants'
 import type { RendererEventMap, RendererEventName } from '@shared/ipc'
 import type { AppMode, RunState } from '@shared/types'
 
@@ -71,5 +72,34 @@ export class Hub {
     if (!this.win || this.win.isDestroyed()) return
     const bounds = this.win.getBounds()
     this.win.setBounds({ ...bounds, x: Math.round(bounds.x + dx), y: Math.round(bounds.y + dy) })
+  }
+
+  /**
+   * 原生選單：托盤的右鍵選單與角色的右鍵選單共用同一份（總體計畫 §2.3 的四種模式）。
+   * 每次呼叫都重建，radio 的勾選才對得上目前的模式。
+   */
+  buildMenu(): Menu {
+    const template: MenuItemConstructorOptions[] = [
+      ...MODE_ORDER.map((mode) => ({
+        label: MODE_LABELS[mode],
+        type: 'radio' as const,
+        checked: this.currentMode === mode,
+        click: () => this.setMode(mode)
+      })),
+      { type: 'separator' as const },
+      {
+        label: this.win?.isVisible() ? '隱藏角色' : '顯示角色',
+        click: () => (this.win?.isVisible() ? this.win.hide() : this.win?.show())
+      },
+      { type: 'separator' as const },
+      { label: '結束', click: () => app.quit() }
+    ]
+    return Menu.buildFromTemplate(template)
+  }
+
+  /** 在游標位置彈出原生選單（Renderer 的右鍵）。 */
+  showMenu(): void {
+    if (!this.win || this.win.isDestroyed()) return
+    this.buildMenu().popup({ window: this.win })
   }
 }

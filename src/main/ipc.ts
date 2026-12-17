@@ -3,13 +3,12 @@
  * Hermes 串流（S3）與語音、MCP 的服務由 `IpcServices` 注入；還沒接上的通道會回明確錯誤。
  */
 
-import { BrowserWindow, ipcMain } from 'electron'
+import { ipcMain } from 'electron'
 import type { AppConfig } from '@shared/env-schema'
 import { createLogger } from '@shared/log'
 import type { AppMode } from '@shared/types'
 import { CUBISM_CORE_PATH, toAssetUrl, toModelAssetUrl } from './assets'
 import type { Hub } from './hub'
-import { buildAppMenu } from './menu'
 
 const log = createLogger('ipc')
 
@@ -50,10 +49,8 @@ export function registerIpc(hub: Hub, config: AppConfig, services: Partial<IpcSe
     modelUrl: toModelAssetUrl(config.live2dModelPath)
   }))
 
-  ipcMain.handle('app:show-menu', (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender)
-    if (!win) return
-    buildAppMenu(hub, win).popup({ window: win })
+  ipcMain.handle('app:show-menu', () => {
+    hub.showMenu()
   })
 
   ipcMain.handle('app:set-passthrough', (_event, ignore: unknown) => {

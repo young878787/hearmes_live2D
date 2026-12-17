@@ -1,12 +1,11 @@
 /**
- * 系統托盤：四種模式切換（總體計畫 §2.3）＋顯示／隱藏＋結束。
+ * 系統托盤：點一下顯示／隱藏角色，右鍵是原生選單（模式切換等，選單本身由 `Hub.buildMenu()` 建）。
  */
 
 import { Tray, nativeImage, type NativeImage } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { TRAY_ICON_PNG } from './tray-icon'
 import type { Hub } from './hub'
-import { buildAppMenu } from './menu'
 
 function buildIcon(): NativeImage {
   const image = nativeImage.createFromDataURL(`data:image/png;base64,${TRAY_ICON_PNG}`)
@@ -19,7 +18,7 @@ export function createTray(hub: Hub, win: BrowserWindow): Tray {
   tray.setToolTip('Hermes Live2D 桌面助手')
 
   const rebuild = (): void => {
-    tray.setContextMenu(buildAppMenu(hub, win))
+    tray.setContextMenu(hub.buildMenu())
   }
 
   tray.on('click', () => (win.isVisible() ? win.hide() : win.show()))
