@@ -1,0 +1,17 @@
+id: hl2d-no-parentport-close
+language: typescript
+severity: error
+message: Electron 的 ParentPort 沒有 close()（docs/guides/pitfalls.md 第 5 條）
+note: |
+  為什麼：Electron 45 的 ParentPort 只有 on／off／postMessage／start，呼叫 close() 會丟 TypeError。
+  正確做法：不要關；utility process 結束時連線自然收回。
+  若真的拿到有 close() 的 MessagePort（名稱也以 port 結尾），改用不以 port 結尾的變數名，或加有原因的壓制註解。
+files:
+  - "src/utility/**/*.ts"
+ignores:
+  - "tests/**"
+rule:
+  pattern: $PORT.close($$$)
+constraints:
+  PORT:
+    regex: "[pP]ort$"

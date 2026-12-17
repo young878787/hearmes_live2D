@@ -1,0 +1,13 @@
+id: hl2d-translate-body-reasoning-off
+valid:
+  - |
+    return { model, messages, temperature: 0.6, max_tokens: 200, reasoning_effort: 'none', stream: false }
+  - |
+    const body = { model, messages, stream: false }
+  - |
+    interface Body { max_tokens: number; reasoning_effort: 'none' }
+invalid:
+  - |
+    return { model, messages, temperature: 0.6, max_tokens: 200, stream: false }
+  - |
+    const body = { model, 'max_tokens': 1024 }

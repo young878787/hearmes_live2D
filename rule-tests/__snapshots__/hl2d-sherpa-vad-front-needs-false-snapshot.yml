@@ -1,0 +1,14 @@
+id: hl2d-sherpa-vad-front-needs-false
+snapshots:
+  "const front = this.vad.front()\n":
+    labels:
+    - source: this.vad.front()
+      style: primary
+      start: 14
+      end: 30
+  "const segment = vad.front()\n":
+    labels:
+    - source: vad.front()
+      style: primary
+      start: 16
+      end: 27

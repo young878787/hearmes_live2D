@@ -1,0 +1,14 @@
+id: hl2d-pixi-needs-unsafe-eval-polyfill
+snapshots:
+  "import { Application } from 'pixi.js'\nasync function mount() {\n  const app = new Application()\n  await app.init({ backgroundAlpha: 0 })\n}\n":
+    labels:
+    - source: new Application()
+      style: primary
+      start: 77
+      end: 94
+  "import { Application } from 'pixi.js'\nconst app = new Application()\n":
+    labels:
+    - source: new Application()
+      style: primary
+      start: 50
+      end: 67

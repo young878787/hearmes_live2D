@@ -1,0 +1,26 @@
+id: hl2d-translate-body-reasoning-off
+language: typescript
+severity: error
+message: 帶 max_tokens 的 chat completions body 要同時關推理（docs/guides/pitfalls.md 第 9 條）
+note: |
+  為什麼：推理模型會把 max_tokens 全花在 reasoning_content，content 變成 null，翻譯 100% 失敗；
+  拉高 max_tokens 雖然有內容，但長句 1.7～4 秒，破壞首音 1.5 秒的目標。
+  正確做法：body 加 OpenAI 相容的 `reasoning_effort: 'none'`（2026-12-17 使用者決定，見計畫 §1.4.1）。
+files:
+  - "src/main/**/*.ts"
+ignores:
+  - "tests/**"
+rule:
+  kind: object
+  all:
+    - has:
+        kind: pair
+        has:
+          field: key
+          regex: ^['"]?max_tokens['"]?$
+    - not:
+        has:
+          kind: pair
+          has:
+            field: key
+            regex: ^['"]?reasoning_effort['"]?$

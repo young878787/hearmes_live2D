@@ -1,0 +1,15 @@
+id: hl2d-no-dirname-triple-climb
+valid:
+  - |
+    return path.resolve(mainDir, '../..')
+  - |
+    const envFile = path.resolve(__dirname, '../../.env')
+  - |
+    win.loadFile(path.join(__dirname, '../renderer/index.html'))
+invalid:
+  - |
+    return path.resolve(__dirname, '../../..')
+  - |
+    const root = path.join(__dirname, '../../../prompts')
+  - |
+    const root = path.resolve(__dirname, '..', '..', '..')

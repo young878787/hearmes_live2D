@@ -1,0 +1,20 @@
+id: hl2d-csp-no-quoted-scheme
+snapshots:
+  "const DIRECTIVES = [\"media-src 'blob:'\"]\n":
+    labels:
+    - source: media-src 'blob:'
+      style: primary
+      start: 21
+      end: 38
+  "const csp = `img-src 'self' 'data:'`\n":
+    labels:
+    - source: img-src 'self' 'data:'
+      style: primary
+      start: 13
+      end: 35
+  "const value = \"connect-src 'self' 'asset:'\"\n":
+    labels:
+    - source: connect-src 'self' 'asset:'
+      style: primary
+      start: 15
+      end: 42

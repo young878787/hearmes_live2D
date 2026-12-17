@@ -1,0 +1,16 @@
+id: hl2d-csp-no-quoted-scheme
+language: typescript
+severity: error
+message: CSP 的 scheme 來源不能加引號（docs/guides/pitfalls.md 第 7 條）
+note: |
+  為什麼：CSP 裡帶引號的值只能是關鍵字（'self'、'none'、'unsafe-inline'…）；寫成 'blob:' 是無效來源，
+  瀏覽器會整條指令忽略並在 console 警告，結果不是放寬就是擋錯東西。
+  正確做法：scheme 不加引號，例如 "worker-src 'self' blob:"。
+files:
+  - "src/**/*.ts"
+  - "electron.vite.config.ts"
+ignores:
+  - "tests/**"
+rule:
+  kind: string_fragment
+  regex: "'(blob|data|asset|https?|wss?|mediastream|filesystem|file):'"

@@ -1,0 +1,21 @@
+id: hl2d-pixi-needs-unsafe-eval-polyfill
+language: typescript
+severity: error
+message: 建立 Pixi Application 的檔案要先 import 'pixi.js/unsafe-eval'（docs/guides/pitfalls.md 第 8 條）
+note: |
+  為什麼：Pixi v8 的 UboSystem 用 new Function() 產生程式碼，而我們的 CSP 不允許 eval，
+  建構 renderer 時直接拋 "Current environment does not allow unsafe-eval"，角色永遠不會出現。
+  正確做法：在同一個檔案、建立 Application 之前加副作用 import `import 'pixi.js/unsafe-eval'`；不要放寬 CSP。
+files:
+  - "src/renderer/**/*.ts"
+ignores:
+  - "tests/**"
+rule:
+  pattern: new Application($$$)
+  not:
+    inside:
+      kind: program
+      stopBy: end
+      has:
+        kind: import_statement
+        regex: pixi\.js/unsafe-eval

@@ -1,0 +1,15 @@
+id: hl2d-csp-no-quoted-scheme
+valid:
+  - |
+    const DIRECTIVES = ["img-src 'self' data: blob: asset:"]
+  - |
+    if (url.startsWith('blob:')) revoke(url)
+  - |
+    const csp = "default-src 'self'; object-src 'none'"
+invalid:
+  - |
+    const DIRECTIVES = ["media-src 'blob:'"]
+  - |
+    const csp = `img-src 'self' 'data:'`
+  - |
+    const value = "connect-src 'self' 'asset:'"

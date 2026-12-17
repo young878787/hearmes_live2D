@@ -1,0 +1,15 @@
+id: hl2d-no-parentport-close
+valid:
+  - |
+    port.postMessage({ type: 'ready' })
+  - |
+    recognizer.close()
+  - |
+    port.off('message', onMessage)
+invalid:
+  - |
+    port.close()
+  - |
+    process.parentPort.close()
+  - |
+    parentPort.close()

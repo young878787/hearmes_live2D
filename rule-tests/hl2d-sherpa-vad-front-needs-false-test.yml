@@ -1,0 +1,11 @@
+id: hl2d-sherpa-vad-front-needs-false
+valid:
+  - |
+    const front = this.vad.front(false)
+  - |
+    const head = queue.front(false)
+invalid:
+  - |
+    const front = this.vad.front()
+  - |
+    const segment = vad.front()

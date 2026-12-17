@@ -1,0 +1,68 @@
+id: hl2d-no-dirname-triple-climb
+snapshots:
+  "const root = path.join(__dirname, '../../../prompts')\n":
+    labels:
+    - source: path.join(__dirname, '../../../prompts')
+      style: primary
+      start: 13
+      end: 53
+    - source: path.join
+      style: secondary
+      start: 13
+      end: 22
+    - source: __dirname
+      style: secondary
+      start: 23
+      end: 32
+    - source: __dirname
+      style: secondary
+      start: 23
+      end: 32
+    - source: (__dirname, '../../../prompts')
+      style: secondary
+      start: 22
+      end: 53
+  "const root = path.resolve(__dirname, '..', '..', '..')\n":
+    labels:
+    - source: path.resolve(__dirname, '..', '..', '..')
+      style: primary
+      start: 13
+      end: 54
+    - source: path.resolve
+      style: secondary
+      start: 13
+      end: 25
+    - source: __dirname
+      style: secondary
+      start: 26
+      end: 35
+    - source: __dirname
+      style: secondary
+      start: 26
+      end: 35
+    - source: (__dirname, '..', '..', '..')
+      style: secondary
+      start: 25
+      end: 54
+  "return path.resolve(__dirname, '../../..')\n":
+    labels:
+    - source: path.resolve(__dirname, '../../..')
+      style: primary
+      start: 7
+      end: 42
+    - source: path.resolve
+      style: secondary
+      start: 7
+      end: 19
+    - source: __dirname
+      style: secondary
+      start: 20
+      end: 29
+    - source: __dirname
+      style: secondary
+      start: 20
+      end: 29
+    - source: (__dirname, '../../..')
+      style: secondary
+      start: 19
+      end: 42

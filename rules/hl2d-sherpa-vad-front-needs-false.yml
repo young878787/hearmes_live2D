@@ -1,0 +1,14 @@
+id: hl2d-sherpa-vad-front-needs-false
+language: typescript
+severity: error
+message: sherpa-onnx 的 vad.front() 一定要傳 false（docs/guides/pitfalls.md 第 1 條）
+note: |
+  為什麼：預設 enableExternalBuffer = true，沒掛 external buffer helper 時 native 拋
+  "External buffers are not allowed"，整個 utility process 退出（講一句話就當機）。
+  正確做法：`this.vad.front(false)` 複製一份出來；下一行馬上 pop()，view 本來就會失效。
+files:
+  - "src/utility/**/*.ts"
+ignores:
+  - "tests/**"
+rule:
+  pattern: $VAD.front()

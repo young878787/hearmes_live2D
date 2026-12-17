@@ -1,0 +1,27 @@
+id: hl2d-no-dirname-triple-climb
+language: typescript
+severity: error
+message: 從 __dirname 往上爬三層以上找專案根目錄是錯的（docs/guides/pitfalls.md 第 6 條）
+note: |
+  為什麼：electron-vite 把 Main 建到 <root>/out/main，往上兩層才是根目錄；多一層會跳到 repo 的上一層，
+  prompts／vendor／models 全部找不到。
+  正確做法：用 src/main/assets.ts 的 projectRootFromMainDir(__dirname)（有單元測試）。
+files:
+  - "src/main/**/*.ts"
+  - "src/utility/**/*.ts"
+ignores:
+  - "tests/**"
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        regex: ^path\.(resolve|join)$
+    - has:
+        field: arguments
+        has:
+          kind: identifier
+          regex: ^__dirname$
+    - has:
+        field: arguments
+        regex: \.\.(/|['"]\s*,\s*['"])\.\.(/|['"]\s*,\s*['"])\.\.

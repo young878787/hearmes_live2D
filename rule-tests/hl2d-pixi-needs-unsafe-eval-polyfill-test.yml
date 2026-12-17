@@ -1,0 +1,23 @@
+id: hl2d-pixi-needs-unsafe-eval-polyfill
+valid:
+  - |
+    import { Application } from 'pixi.js'
+    import 'pixi.js/unsafe-eval'
+    const app = new Application()
+  - |
+    import 'pixi.js/unsafe-eval'
+    import { Application } from 'pixi.js'
+    async function mount() {
+      const app = new Application()
+      await app.init({ backgroundAlpha: 0 })
+    }
+invalid:
+  - |
+    import { Application } from 'pixi.js'
+    const app = new Application()
+  - |
+    import { Application } from 'pixi.js'
+    async function mount() {
+      const app = new Application()
+      await app.init({ backgroundAlpha: 0 })
+    }

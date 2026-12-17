@@ -1,0 +1,20 @@
+id: hl2d-no-parentport-close
+snapshots:
+  "parentPort.close()\n":
+    labels:
+    - source: parentPort.close()
+      style: primary
+      start: 0
+      end: 18
+  "port.close()\n":
+    labels:
+    - source: port.close()
+      style: primary
+      start: 0
+      end: 12
+  "process.parentPort.close()\n":
+    labels:
+    - source: process.parentPort.close()
+      style: primary
+      start: 0
+      end: 26
