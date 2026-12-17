@@ -14,6 +14,11 @@
  */
 
 import { Application, Rectangle, extensions } from 'pixi.js'
+// Pixi v8 的 UboSystem／UniformGroupSystem 預設用 `new Function()` 產生同步程式碼，
+// 而我們的 CSP 沒有 `unsafe-eval`（`src/shared/csp.ts`），建構 renderer 時會直接丟
+// "Current environment does not allow unsafe-eval"。這個子路徑掛上**不用 eval 的 polyfill**
+// 並關掉檢查，所以不必為了跑 Live2D 而放寬 CSP。副作用 import，一定要在建立 Application 前。
+import 'pixi.js/unsafe-eval'
 import type { CubismIdHandle, CubismInternalModel, Live2DModel } from 'untitled-pixi-live2d-engine/cubism'
 import { createLogger } from '@shared/log'
 import type { CueId } from '@shared/types'
