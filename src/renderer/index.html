@@ -8,13 +8,14 @@
   <body>
     <div id="stage"></div>
     <div id="bubble" class="bubble" hidden></div>
-    <div id="cards" class="cards"></div>
+    <div id="log" class="log" hidden></div>
     <div id="approvals" class="approvals"></div>
     <div id="panel" class="panel">
       <div id="status" class="status" hidden></div>
       <div id="input-label" class="input-label">說話，或打字後按 Enter</div>
       <div class="input-row">
         <input id="input" class="input" type="text" maxlength="4000" autocomplete="off" placeholder="聽到的話會出現在這裡" />
+        <button id="log-toggle" class="log-toggle" type="button">紀錄</button>
         <button id="stop" class="stop" type="button" hidden>停止</button>
       </div>
     </div>

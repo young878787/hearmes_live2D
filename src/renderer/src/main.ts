@@ -8,7 +8,8 @@
  * - **摸頭**：按在包圍盒上方摸頭區 → 切 `happy` cue；
  * - **右鍵選單**：請 Main 彈出原生選單（模式切換、顯示／隱藏、結束）。
  *
- * 輸入框與停止按鈕在 [`panel.ts`](./panel.ts)，確認氣泡在 [`approval.ts`](./approval.ts)。
+ * 輸入框與停止按鈕在 [`panel.ts`](./panel.ts)，確認氣泡在 [`approval.ts`](./approval.ts)，
+ * 泡泡與對話紀錄在 [`chat-view.ts`](./chat-view.ts)（資料在 [`transcript.ts`](./transcript.ts)）。
  *
  * S4／S5 再接管的部分：
  * - **收音**：`getUserMedia` → AudioWorklet 切塊 → IPC → Main → utility process（VAD＋ASR＋Smart Turn）；
@@ -16,14 +17,14 @@
  *
  * S6b 再接管的部分（計畫 §1.4、§1.7）：
  * - **語音播放**：`chat:sentence` 的 wav 進播放佇列（絕不疊聲）、`chat:filler` 只出聲、
- *   `chat:clear` 打斷就停聲清空；
+ *   `chat:clear` 打斷就停聲清空（泡泡留下已經打出的字）；
  * - **嘴型**：播放中的 RMS 驅動 `stage.setMouth()`；
- * - **泡泡同步**：有音訊的句子從「開始播放」那一刻起打字，速度＝中文字數 ÷ 音訊長度；
- *   沒有音訊（翻譯／TTS 失敗退回）就整句顯示。
+ * - **泡泡同步**：有音訊的句子從「開始播放」那一刻起打字，速度＝中文字數 ÷ 音訊長度，
+ *   一句句累加在本輪泡泡裡；沒有音訊（翻譯／TTS 失敗退回）就整句顯示，但要排在前一句播完之後。
  */
 
 import { MODE_LABELS } from '@shared/constants'
-import type { McpStatus, PlaybackStartReport } from '@shared/ipc'
+import type { McpStatus, PlaybackStartReport, SentencePayload } from '@shared/ipc'
 import type { AppMode, CueId, RunState } from '@shared/types'
 import { readPcmChunk } from '@shared/utility-protocol'
 import { createAudioCapture } from '../audio/capture'
@@ -31,8 +32,10 @@ import { BubbleTyper, createSpeechPlayer, type PlaybackStartInfo } from '../audi
 import { createLive2dStage } from '../live2d/stage'
 import { MAX_SCALE, MIN_SCALE } from '../live2d/types'
 import { installApprovalBubbles } from './approval'
+import { installChatView } from './chat-view'
 import { installInputPanel } from './panel'
 import { installScreenCapture } from './screenshot'
+import { Transcript } from './transcript'
 import './styles.css'
 
 const STATE_LABELS: Record<RunState, string> = {
@@ -55,8 +58,6 @@ function element<T extends HTMLElement>(id: string): T {
 }
 
 const stageHost = element<HTMLDivElement>('stage')
-const bubble = element<HTMLDivElement>('bubble')
-const cards = element<HTMLDivElement>('cards')
 const status = element<HTMLDivElement>('status')
 
 const stage = createLive2dStage()
@@ -84,15 +85,27 @@ function showError(message: string): void {
   status.hidden = false
 }
 
-function showBubble(text: string): void {
-  bubble.textContent = text
-  bubble.hidden = text.length === 0
-  // 長回覆超過高度上限時，永遠看得到最新的字。
-  bubble.scrollTop = bubble.scrollHeight
-}
+/** 只在記憶體、不存檔（使用者 2026-12-17 決定）。 */
+const transcript = new Transcript()
+const chat = installChatView(transcript)
 
-/** 沒有語音管線時，這一輪已經串到的文字；`chat:clear` 歸零。 */
-let streamed = ''
+/**
+ * 有聲音的句子排進播放器後，到播放器變閒為止都算「還有語音沒播完」。
+ * 這段期間到的無聲句子（翻譯／TTS 失敗）先暫存，否則會插隊顯示在還沒播的句子前面。
+ * 過場音不算：它沒有泡泡，不必讓無聲句子等它。
+ */
+let speechPending = false
+const deferred: SentencePayload[] = []
+
+/** 把 seq 小於 `beforeSeq` 的暫存句子依序顯示（不給就全部）。 */
+function flushDeferred(beforeSeq = Infinity): void {
+  deferred.sort((a, b) => a.seq - b.seq)
+  while (deferred.length > 0 && deferred[0].seq < beforeSeq) {
+    const item = deferred.shift()
+    if (item !== undefined) transcript.appendText(item.epoch, item.text)
+  }
+  chat.render()
+}
 
 // ── 語音播放＋嘴型＋泡泡同步（S6b）────────────────────────────────────
 
@@ -106,7 +119,12 @@ let epoch = 0
  * 泡泡打字機：從「這句開始播放」起算，速度＝中文字數 ÷ 音訊長度（計畫 §1.4）。
  * 不是收到 wav 就送，否則排隊的句子會提早打完、和語音對不上（H6）。
  */
-const typer = new BubbleTyper({ onRender: showBubble })
+const typer = new BubbleTyper({
+  onRender(shown) {
+    transcript.setTyped(shown)
+    chat.renderText()
+  }
+})
 
 /**
  * 回報「實際上聲」（§1.7 的 (e) 時間戳）。
@@ -131,11 +149,16 @@ const player = createSpeechPlayer({
     // 過場音（text 為 null）只出聲：不顯示泡泡，也不算 §1.7 的首音（過場音另外記錄）。
     if (info.text !== null) {
       reportPlaybackStart(info)
-      // 僅語音模式：照樣出聲，但完全不出泡泡。
-      if (mode !== 'voice') typer.start(info.text, info.durationMs)
+      flushDeferred(info.seq)
+      transcript.startSentence(info.epoch, info.text)
+      chat.render()
+      // 僅語音模式也照樣打字：泡泡藏起來，但紀錄要知道打到哪裡。
+      typer.start(info.text, info.durationMs)
     }
   },
   onIdle() {
+    speechPending = false
+    flushDeferred()
     if (idlePending) applyCue('idle')
     updateStopButton()
   },
@@ -170,10 +193,7 @@ function applyMode(next: AppMode): void {
   stageHost.dataset.mode = next
   // 靜音待機：不出聲（嘴巴歸零），但模型動畫照跑。
   stage.setEnabled(next !== 'muted')
-  if (next === 'voice') {
-    typer.stop()
-    showBubble('')
-  }
+  chat.setBubbleHidden(next === 'voice')
   renderStatus()
 }
 
@@ -201,24 +221,25 @@ window.hermes.on('app:mcp', (payload) => {
   renderStatus()
 })
 
+window.hermes.on('chat:user', (payload) => {
+  transcript.beginTurn(payload.epoch, payload.text)
+  chat.render()
+})
+
 window.hermes.on('chat:delta', (payload) => {
   // 沒有語音管線（僅角色模式、或沒設 TRANSLATE_*）時 Main 直接串中文過來：收到就顯示。
-  if (mode === 'voice') return
-  typer.stop()
-  streamed += payload.text
-  showBubble(streamed)
+  transcript.appendText(payload.epoch, payload.text)
+  chat.render()
 })
 
 window.hermes.on('chat:sentence', (payload) => {
   if (payload.wav === null) {
     // 翻譯／TTS 失敗、逾時、或模式不需要語音：不出聲，泡泡整句顯示（§1.4 失敗退回）。
-    // 僅語音模式連泡泡也不顯示。
-    if (mode !== 'voice') {
-      typer.stop()
-      showBubble(payload.text)
-    }
+    deferred.push(payload)
+    if (!speechPending) flushDeferred()
     return
   }
+  speechPending = true
   // 有 wav：泡泡等這句真的開始播放才打字（速度＝字數 ÷ 音訊長度）。
   player.enqueue({
     epoch: payload.epoch,
@@ -244,12 +265,15 @@ window.hermes.on('chat:filler', (payload) => {
 })
 
 window.hermes.on('chat:clear', (payload) => {
-  // 打斷（Barge-in）：停打字、清空泡泡、停聲、清佇列、嘴巴歸零，舊 epoch 之後一律丟棄。
+  // 打斷、停止或開新一輪：停打字、停聲、清佇列、嘴巴歸零，舊 epoch 之後一律丟棄。
+  // 泡泡與紀錄留下已經打出來的字，排隊中還沒播的句子不記。
   epoch = payload.epoch
-  streamed = ''
   typer.stop()
-  showBubble('')
+  transcript.interrupt()
+  speechPending = false
+  deferred.length = 0
   player.clear(payload.epoch)
+  chat.render()
 })
 
 window.hermes.on('app:error', (payload) => {
@@ -262,11 +286,8 @@ window.hermes.on('app:asr', (payload) => {
 })
 
 window.hermes.on('chat:card', (card) => {
-  const node = document.createElement('pre')
-  node.className = 'card'
-  node.dataset.kind = card.kind
-  node.textContent = card.body
-  cards.append(node)
+  transcript.addCard(card)
+  chat.render()
 })
 
 void window.hermes.getMode().then(applyMode)

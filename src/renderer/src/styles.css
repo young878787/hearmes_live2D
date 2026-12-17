@@ -30,8 +30,8 @@ body {
   position: absolute;
   right: 12px;
   bottom: calc(var(--panel-height) + 8px);
-  max-width: 60%;
-  max-height: 40%;
+  max-width: 75%;
+  max-height: 45%;
   overflow: auto;
   padding: 8px 12px;
   border-radius: 12px;
@@ -42,20 +42,60 @@ body {
   pointer-events: auto;
 }
 
-.cards {
+.user {
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.log {
   position: absolute;
-  left: 12px;
-  top: 12px;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  bottom: calc(var(--panel-height) + 8px);
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-height: 70%;
+  gap: 10px;
   overflow: auto;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 95%);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 28%);
+  line-height: 1.6;
+  white-space: pre-wrap;
   pointer-events: auto;
 }
 
+/* `display: flex` 會蓋過 hidden 屬性，收起時要明寫。 */
+.log[hidden] {
+  display: none;
+}
+
+.turn {
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgb(0 0 0 / 8%);
+}
+
+.empty {
+  color: #6b7280;
+}
+
+.log-toggle {
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: #374151;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .card {
-  margin: 0;
+  margin: 6px 0 0;
+  max-height: 160px;
+  overflow: auto;
   padding: 8px 10px;
   border-radius: 8px;
   background: rgb(31 41 51 / 88%);

@@ -1,5 +1,5 @@
 /**
- * Renderer 進入點（`main.ts`＋`panel.ts`＋`approval.ts`）的接線測試：用假 DOM 與假
+ * Renderer 進入點（`main.ts`＋`panel.ts`＋`approval.ts`＋`chat-view.ts`）的接線測試：用假 DOM 與假
  * `window.hermes` 實際執行，再手動丟 Main 的事件與使用者操作進去。
  * 舞台、收音、播放全部換成假物件。
  */
@@ -20,6 +20,7 @@ const stage = vi.hoisted(() => ({
 const player = vi.hoisted(() => ({
   busy: false,
   onIdle: (): void => undefined,
+  onPlayStart: (_info: { epoch: number; seq: number; text: string | null; durationMs: number }): void => undefined,
   enqueue: vi.fn(),
   clear: vi.fn()
 }))
@@ -27,12 +28,17 @@ const player = vi.hoisted(() => ({
 vi.mock('../../src/renderer/live2d/stage', () => ({ createLive2dStage: () => stage }))
 vi.mock('../../src/renderer/audio/capture', () => ({ createAudioCapture: () => ({ start: async () => undefined }) }))
 vi.mock('../../src/renderer/audio/playback', () => ({
+  // 假打字機：一開始就整句打完，測試只看累加與順序。
   BubbleTyper: class {
-    start(): void {}
+    constructor(private readonly options: { onRender(text: string): void }) {}
+    start(text: string): void {
+      this.options.onRender(text)
+    }
     stop(): void {}
   },
-  createSpeechPlayer: (options: { onIdle(): void }) => {
+  createSpeechPlayer: (options: { onIdle(): void; onPlayStart: typeof player.onPlayStart }) => {
     player.onIdle = options.onIdle
+    player.onPlayStart = (info) => options.onPlayStart({ startedAtMs: 0, queueMs: 0, ...info } as never)
     return player
   }
 }))
@@ -52,9 +58,13 @@ interface FakeElement {
   dataset: Record<string, string>
   children: FakeElement[]
   parent: FakeElement | null
+  scrollTop: number
+  scrollHeight: number
+  clientHeight: number
   listeners: Map<string, (event: unknown) => void>
   addEventListener(type: string, listener: (event: unknown) => void): void
   append(...nodes: FakeElement[]): void
+  replaceChildren(...nodes: FakeElement[]): void
   appendChild(node: FakeElement): void
   remove(): void
   getBoundingClientRect(): { left: number; top: number }
@@ -69,6 +79,9 @@ function fakeElement(): FakeElement {
     dataset: {},
     children: [],
     parent: null,
+    scrollTop: 0,
+    scrollHeight: 0,
+    clientHeight: 0,
     listeners: new Map(),
     addEventListener: (type, listener) => node.listeners.set(type, listener),
     append: (...nodes) => {
@@ -78,6 +91,10 @@ function fakeElement(): FakeElement {
       }
     },
     appendChild: (child) => node.append(child),
+    replaceChildren: (...nodes) => {
+      node.children = []
+      node.append(...nodes)
+    },
     remove: () => {
       const siblings = node.parent?.children
       siblings?.splice(siblings.indexOf(node), 1)
@@ -108,7 +125,12 @@ async function loadRenderer() {
     respondApproval: vi.fn(done)
   }
 
-  vi.stubGlobal('document', { getElementById: element, createElement: fakeElement })
+  const documentListeners = new Map<string, (event: unknown) => void>()
+  vi.stubGlobal('document', {
+    getElementById: element,
+    createElement: fakeElement,
+    addEventListener: (type: string, listener: (event: unknown) => void) => documentListeners.set(type, listener)
+  })
   vi.stubGlobal('window', { addEventListener: vi.fn(), hermes })
 
   await import(/* @vite-ignore */ ENTRY)
@@ -118,7 +140,8 @@ async function loadRenderer() {
     for (const handler of handlers.get(event) ?? []) handler(payload)
   }
   const fire = (id: string, type: string, event: object = {}): void => element(id).listeners.get(type)?.(event)
-  return { element, emit, fire, hermes }
+  const key = (name: string): void => documentListeners.get('keydown')?.({ key: name })
+  return { element, emit, fire, key, hermes }
 }
 
 type App = Awaited<ReturnType<typeof loadRenderer>>
@@ -126,6 +149,20 @@ type App = Awaited<ReturnType<typeof loadRenderer>>
 function type(app: App, text: string): void {
   app.element('input').value = text
   app.fire('input', 'input')
+}
+
+/** 泡泡裡的「你：…」與回覆。 */
+function bubble(app: App): { user: string; reply: string } {
+  const [user, reply] = app.element('bubble').children
+  return { user: user.hidden ? '' : user.textContent, reply: reply.textContent }
+}
+
+function speech(epoch: number, seq: number, text: string): object {
+  return { epoch, seq, text, wav: new ArrayBuffer(4), durationMs: 100, fallback: false }
+}
+
+function silent(epoch: number, seq: number, text: string): object {
+  return { epoch, seq, text, wav: null, durationMs: 0, fallback: true }
 }
 
 function pressEnter(app: App, isComposing = false): void {
@@ -147,9 +184,66 @@ describe('Renderer 接線：泡泡、表情與狀態', () => {
   it('沒有音訊的句子直接顯示整句泡泡', async () => {
     const app = await loadRenderer()
 
-    app.emit('chat:sentence', { epoch: 1, seq: 0, text: '早安。', wav: null, durationMs: 0, fallback: false })
+    app.emit('chat:sentence', silent(1, 0, '早安。'))
 
-    expect(app.element('bubble').textContent).toBe('早安。')
+    expect(bubble(app).reply).toBe('早安。')
+  })
+
+  it('泡泡顯示使用者的話，有聲音的句子逐句累加', async () => {
+    const app = await loadRenderer()
+    app.emit('chat:user', { epoch: 1, text: '明天天氣如何？' })
+
+    player.onPlayStart({ epoch: 1, seq: 0, text: '台北明天多雲。', durationMs: 100 })
+    player.onPlayStart({ epoch: 1, seq: 1, text: '記得帶傘喔。', durationMs: 100 })
+
+    expect(bubble(app)).toEqual({ user: '你：明天天氣如何？', reply: '台北明天多雲。記得帶傘喔。' })
+  })
+
+  it('無聲的句子等前面有聲音的句子播完才顯示', async () => {
+    const app = await loadRenderer()
+    app.emit('chat:user', { epoch: 1, text: '你好' })
+    app.emit('chat:sentence', speech(1, 0, '第一句。'))
+    player.busy = true
+
+    app.emit('chat:sentence', silent(1, 1, '第二句。'))
+    player.onPlayStart({ epoch: 1, seq: 0, text: '第一句。', durationMs: 100 })
+    expect(bubble(app).reply).toBe('第一句。')
+
+    player.busy = false
+    player.onIdle()
+    expect(bubble(app).reply).toBe('第一句。第二句。')
+  })
+
+  it('紀錄按鈕展開與收起，Esc 也能收起', async () => {
+    const app = await loadRenderer()
+    app.emit('chat:user', { epoch: 1, text: '第一輪' })
+    app.emit('chat:sentence', silent(1, 0, '回覆一。'))
+    app.emit('chat:clear', { epoch: 2 })
+    app.emit('chat:user', { epoch: 2, text: '第二輪' })
+
+    app.fire('log-toggle', 'click')
+    const log = app.element('log')
+    expect(log.hidden).toBe(false)
+    expect(app.element('bubble').hidden).toBe(true)
+    expect(log.children.map((turn) => turn.children.map((child) => child.textContent))).toEqual([
+      ['你：第一輪', '回覆一。'],
+      ['你：第二輪']
+    ])
+
+    app.key('Escape')
+    expect(log.hidden).toBe(true)
+    expect(app.element('bubble').hidden).toBe(false)
+  })
+
+  it('僅語音模式不顯示泡泡，紀錄照樣寫入', async () => {
+    const app = await loadRenderer()
+    app.emit('app:mode', 'voice')
+    app.emit('chat:user', { epoch: 1, text: '你好' })
+    player.onPlayStart({ epoch: 1, seq: 0, text: '你好呀。', durationMs: 100 })
+
+    expect(app.element('bubble').hidden).toBe(true)
+    app.fire('log-toggle', 'click')
+    expect(app.element('log').children[0].children.map((child) => child.textContent)).toEqual(['你：你好', '你好呀。'])
   })
 
   it('串流片段在泡泡裡累加，打斷後重新開始', async () => {
@@ -157,11 +251,11 @@ describe('Renderer 接線：泡泡、表情與狀態', () => {
 
     app.emit('chat:delta', { epoch: 1, seq: 0, text: '今天天氣' })
     app.emit('chat:delta', { epoch: 1, seq: 0, text: '很好。' })
-    expect(app.element('bubble').textContent).toBe('今天天氣很好。')
+    expect(bubble(app).reply).toBe('今天天氣很好。')
 
     app.emit('chat:clear', { epoch: 2 })
     app.emit('chat:delta', { epoch: 2, seq: 0, text: '新的' })
-    expect(app.element('bubble').textContent).toBe('新的')
+    expect(bubble(app).reply).toBe('新的')
   })
 
   it('靜音待機停用舞臺並睡著，離開後回 idle', async () => {

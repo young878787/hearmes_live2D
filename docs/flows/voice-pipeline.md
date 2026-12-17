@@ -69,6 +69,8 @@ flowchart TD
 - **每一輪的 seq 都從 0 起算**，所以換 epoch 時起算點直接歸零，不必等第一句抵達才決定。
 - 失敗的句子也算「到齊」（送一筆 `wav: null`），佇列不會因為某句失敗而永久卡住。
 - 播放順序只由 Main 保證；Renderer 只照抵達順序播、不疊聲。
+- **泡泡與對話紀錄**（`renderer/src/transcript.ts`、`chat-view.ts`）：`chat:user` 開一輪；有聲音的句子在 `onPlayStart` 才記入並逐字打出，同一輪逐句累加；`chat:clear` 時正在打的那句只留已打出的部分，排隊中的句子不記。紀錄只在記憶體、最多 `MAX_TURNS`（50）輪。
+- 無聲的句子（`wav: null`）若前面還有有聲音的句子沒播完，先暫存，等下一句開始播放（seq 較大）或播放器 `onIdle` 時依 seq 補上，避免插隊。
 - Renderer 收到 `idle` cue 時若播放器還 `busy`（解碼、播放或排隊中），等 `onIdle` 才套用。
 - 打斷（`interrupt`）同時把 run 狀態設回 `idle`：舊串流的終止事件不會再被處理。
 - 打斷後舊 epoch 的封包**一律丟棄、不補播**（紅線 6）；Renderer 收到 `chat:clear` 就停止播放並把嘴閉起來。
