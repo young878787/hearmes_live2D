@@ -8,21 +8,33 @@ Main Process 的啟動順序，以及 Main → Renderer 的事件廣播路徑。
 
 ```mermaid
 flowchart TD
-    Ready["app.whenReady"] --> LoadEnv["env.loadConfig"]
+    Scheme["assets.registerAssetScheme（ready 之前）"] --> Ready["app.whenReady"]
+    Ready --> LoadEnv["env.loadConfig"]
     LoadEnv --> EnvOk{".env 完整？"}
     EnvOk -- "否" --> ShowError["❌ dialog.showErrorBox 後 app.exit(1)"]
     EnvOk -- "是" --> InstallSecurity["security.installSecurity（CSP）"]
-    InstallSecurity --> NewHub["Hub 建立"]
-    NewHub --> NewWindow["window.createMainWindow（透明、無框、置頂）"]
+    InstallSecurity --> AssetProtocol["assets.registerAssetProtocol（asset://）"]
+    AssetProtocol --> AutoGrant["capture.enableDisplayMediaAutoGrant"]
+    AutoGrant --> NewHub["Hub 建立"]
+    NewHub --> CaptureBridge["capture.createCaptureBridge"]
+    CaptureBridge --> NewWindow["window.createMainWindow（透明、無框、置頂）"]
     NewWindow --> Attach["Hub.attach（補送 mode／state）"]
     Attach --> Tray["tray.createTray（四種模式）"]
-    Tray --> Ipc["ipc.registerIpc"]
-    Ipc --> Run["✅ 等待使用者操作"]
+    Tray --> Approval["approval.createApprovalGate"]
+    Approval --> McpServer["server.createLocalMcpServer"]
+    McpServer --> Ipc["ipc.registerIpc"]
+    Ipc --> McpStart{"mcp.start() 成功？"}
+    McpStart -- "否" --> McpDown["⚠️ app:error，文字對話照常"]
+    McpStart -- "是" --> Run["✅ 等待使用者操作"]
 ```
 
 - `env.loadConfig` 只做「載檔＋驗證」，驗證規則在 `src/shared/env-schema.ts` 的 `parseEnv`（純函式，有單元測試）。
 - 缺變數時**不啟動**，錯誤訊息要列出全部缺項。
 - `TRANSLATE_*` 未設定不算錯誤，只印提示，語音軌停用。
+- `assets.registerAssetScheme` 一定要在 `app.whenReady()` **之前**呼叫（自訂協定的 privileges 登記時機）；`registerAssetProtocol` 則要在建視窗之前，Renderer 才拿得到 `asset://` 的模型與 Cubism Core。
+- `capture.enableDisplayMediaAutoGrant` 也要在建視窗之前，否則第一次 `getDisplayMedia` 會跳到預設選擇器（見 [D](mcp-local.md#d-截圖往返local_capture_screen)）。
+- **Local MCP 綁不上不擋啟動**：wg IP 不在、埠被佔時只广播 `app:error`，角色與文字對話照常運作。
+- `app.on('before-quit')` 會 `capture.dispose()`＋`mcp.stop()`，避免 promise 與 HTTP 連線吊著。
 
 ## B. Main → Renderer 事件廣播
 

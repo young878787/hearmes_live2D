@@ -5,8 +5,9 @@
 | 檔名 | 類別 | 內容 | 章節字母 |
 |---|---|---|---|
 | `app-shell.md` | 流程檔 | Main 啟動順序、Main→Renderer 事件廣播 | A、B |
+| `mcp-local.md` | 流程檔 | Local MCP 請求守門與工具 dispatch、截圖跨行程往返 | C、D |
 
-下一個可用字母：C
+下一個可用字母：E
 
 ## 5.1 何時畫圖
 
