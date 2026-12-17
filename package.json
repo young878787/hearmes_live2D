@@ -15,13 +15,16 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval:translate": "node scripts/eval-translate.mjs",
     "package": "electron-vite build && electron-builder --mac --win"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@pixi/sound": "^6.2.0",
     "onnxruntime-node": "^1.31.1",
     "pixi.js": "^8.23.0",
-    "sherpa-onnx-node": "^2.0.4"
+    "sherpa-onnx-node": "^2.0.4",
+    "untitled-pixi-live2d-engine": "^1.5.3"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",
@@ -29,6 +32,7 @@
     "electron": "^45.8.1",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "jiti": "^2.7.0",
     "typescript": "~5.9.3",
     "vite": "^7.3.8",
     "vitest": "^5.1.2"
