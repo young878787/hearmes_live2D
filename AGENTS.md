@@ -17,6 +17,7 @@ Hermes Live2D 桌面語音助手：本機 Electron（Main 兼任本機後端）�
 | 為什麼這樣做；ADR 只記理由 | 先看索引 `docs/decisions/README.md`，再開 `docs/decisions/NNNN-*.md` |
 | 守則全文（**現行規則以此為準**）、常見修改 | `docs/guides/coding-style.md` |
 | 測試指令、分層節奏 | `docs/guides/testing.md` |
+| 踩過的雷：錯誤寫法 → 正確寫法、修正紀錄（改 VAD／ASR／CSP／Pixi／翻譯參數前必看） | `docs/guides/pitfalls.md` |
 | 語音標籤寫法（翻譯提示詞的依據） | `docs/guides/voice-tags.md` |
 | 系統總體計畫（產品面） | `docs/hermes_live2d.md` |
 | Lint 設定與自訂規則、CI | `tsconfig.node.json`、`tsconfig.web.json`、`vitest.config.ts`、`.env.example`、`.github/workflows/lint.yml` |
