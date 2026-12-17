@@ -103,6 +103,12 @@ describe('protocol：outbound 驗證', () => {
     expect(isOutboundMessage({ type: 'speech:end', atMs: 10 })).toBe(false)
   })
 
+  it('speech:sustained 要同時有 atMs 與 speechMs（Barge-in 觸發線）', () => {
+    expect(isOutboundMessage({ type: 'speech:sustained', atMs: 1200, speechMs: 200 })).toBe(true)
+    expect(isOutboundMessage({ type: 'speech:sustained', atMs: 1200 })).toBe(false)
+    expect(isOutboundMessage({ type: 'speech:sustained', atMs: 'now', speechMs: 200 })).toBe(false)
+  })
+
   it('驗證過的訊息可以直接結構複制過 MessagePort（欄位都是可序列化的）', () => {
     // structured clone 會保留 Float32Array，所以這條只是確認沒有函式／Symbol 混進去。
     const message = { type: 'speech:end', atMs: 1234, durationMs: 56.25 }

@@ -9,10 +9,11 @@
  * 時序（每個音訊塊）：
  *   1. 推進 `SlidingTail`（Smart Turn 只看最後 8 秒）。
  *   2. 餵 VAD；VAD 說「在說話」→ 發 `speech:start`、通知 TurnDetector。
- *   3. 餵 ASR 並嘗試解碼 → 文字有變化就發 `asr:partial`。
- *   4. VAD 交出一段完整語音 → 發 `speech:end`、讓 TurnDetector 記這段的長度、
+ *   3. 還在講且已滿 `sustainedSpeechMs` → 發一次 `speech:sustained`（Barge-in 觸發線，S7）。
+ *   4. 餵 ASR 並嘗試解碼 → 文字有變化就發 `asr:partial`。
+ *   5. VAD 交出一段完整語音 → 發 `speech:end`、讓 TurnDetector 記這段的長度、
  *      把 ASR 收尾成 `asr:final` 並附 RTF。
- *   5. `tick()` 時檢查靜音是否超過硬上限。
+ *   6. `tick()` 時檢查靜音是否超過硬上限。
  *
  * 降級規則（缺模型時不炸，只降級並回報）：
  *   - 缺 VAD：無法斷句，ASR 只能一路串下去；發一次 `error` 後繼續。
@@ -63,6 +64,11 @@ export interface PipelineDeps {
   lastTurnMs: () => number
   /** 時鐘，毫秒。 */
   now: () => number
+  /**
+   * 持續人聲多久就發 `speech:sustained`（Barge-in 觸發線，正本見 `@shared/constants`
+   * 的 `BARGE_IN_SPEECH_MS`）。注入而不是直接 import，是因為測試要把門檻縮到能精確驅動。
+   */
+  sustainedSpeechMs: number
 }
 
 /** 音訊取樣數轉毫秒（16k 下 1 取樣 = 0.0625ms）。 */
@@ -74,6 +80,10 @@ export class VoicePipeline {
   private readonly deps: PipelineDeps
   /** 本輪是否已發過 `speech:start`。 */
   private speaking = false
+  /** 本輪開始說話的時間（毫秒）；`null` 代表目前沒在講。 */
+  private speechStartedAtMs: number | null = null
+  /** 本輪是否已發過 `speech:sustained`（每段說話只發一次）。 */
+  private sustainedSent = false
   /** 最近一次 `asr:partial` 的文字；輪次結算時若還沒 final 就補發。 */
   private partialText = ''
   /** 缺 VAD 的警告只發一次，避免每塊音訊都刷 log。 */
@@ -102,9 +112,13 @@ export class VoicePipeline {
     // VAD 的 isDetected 是即時的，用它驅動輪次起點。
     if (this.deps.vad?.isDetected() && !this.speaking) {
       this.speaking = true
+      this.speechStartedAtMs = atMs
+      this.sustainedSent = false
       this.deps.detector.markSpeechStart(atMs)
       this.deps.emit({ type: 'speech:start', atMs })
     }
+
+    this.maybeEmitSustained(atMs)
 
     if (this.deps.asr) {
       this.deps.asr.push(samples)
@@ -132,6 +146,8 @@ export class VoicePipeline {
   bargeIn(): void {
     if (this.speaking) this.deps.detector.cancel()
     this.speaking = false
+    this.speechStartedAtMs = null
+    this.sustainedSent = false
     this.deps.vad?.reset()
     this.deps.asr?.discard()
     this.deps.tail.reset()
@@ -143,6 +159,8 @@ export class VoicePipeline {
   stop(): void {
     this.deps.detector.cancel()
     this.speaking = false
+    this.speechStartedAtMs = null
+    this.sustainedSent = false
     this.deps.vad?.reset()
     this.partialText = ''
     this.deps.detector.reset()
@@ -175,12 +193,16 @@ export class VoicePipeline {
       probability: event.probability
     })
     this.speaking = false
+    this.speechStartedAtMs = null
+    this.sustainedSent = false
     this.deps.detector.reset()
   }
 
   private handleSegment(segment: VadSegment, atMs: number): void {
     const durationMs = samplesToMs(segment.samples.length)
     this.speaking = false
+    this.speechStartedAtMs = null
+    this.sustainedSent = false
     this.deps.emit({ type: 'speech:end', atMs, durationMs })
 
     if (this.deps.asr) {
@@ -204,6 +226,24 @@ export class VoicePipeline {
       turnMs: this.deps.lastTurnMs(),
       speechMs
     })
+  }
+
+  /**
+   * 持續人聲超過門檻就發一次 `speech:sustained`（Barge-in 觸發線，S7）。
+   *
+   * 為什麼不在 `speech:start` 就叫打斷：VAD 一偵測到人聲就發 `speech:start`，
+   * 那可能是清喉嚨、敲桌子，也可能只是角色自己的聲音漏進麥克風。等滿
+   * `sustainedSpeechMs`（200ms）才算「真的在對角色說話」，而且每段只發一次，
+   * 不會在整段說話期間反覆打斷。
+   */
+  private maybeEmitSustained(atMs: number): void {
+    if (!this.speaking || this.sustainedSent) return
+    const startedAt = this.speechStartedAtMs
+    if (startedAt === null) return
+    const speechMs = atMs - startedAt
+    if (speechMs < this.deps.sustainedSpeechMs) return
+    this.sustainedSent = true
+    this.deps.emit({ type: 'speech:sustained', atMs, speechMs })
   }
 }
 

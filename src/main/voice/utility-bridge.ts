@@ -108,6 +108,11 @@ export interface UtilityBridgeOptions {
   hub: Hub
   /** 一輪講完且文字可用時整輪送出（已串好）；通常接 `speech.sendText()`。 */
   onSubmit(text: string): void
+  /**
+   * VAD 偵測到持續人聲（≥ `BARGE_IN_SPEECH_MS`）：通知輸出側打斷（S7）。
+   * **不重置 utility 的收音狀態**——使用者正在講的話要留下來變成下一輪的輸入。
+   */
+  onBargeIn(): void
   /** 目前的模式；`muted` 時不收音也不送 Hermes。 */
   mode: () => AppMode
 }
@@ -205,9 +210,20 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
         return
 
       case 'speech:start':
-      case 'speech:end':
-        // 斷句邊界只記 log：cue 與打斷是 S7 的責任，這裡不搶。
+        // 斷句邊界只記 log：cue 與打斷由下面兩種事件負責。
         log.info(message.type, { atMs: Math.round(message.atMs) })
+        return
+
+      case 'speech:end':
+        log.info(message.type, { atMs: Math.round(message.atMs) })
+        return
+
+      case 'speech:sustained':
+        // 持續人聲 ≥ BARGE_IN_SPEECH_MS：打斷輸出（epoch 進位、清播放、abort TTS、POST /stop、
+        // cue 切 listening 都在 speech.interrupt() 裡）。收音狀態刻意不重置，
+        // 否則會把使用者正在講的這句話一起丟掉。
+        log.info('持續人聲，打斷輸出', { speechMs: Math.round(message.speechMs) })
+        options.onBargeIn()
         return
 
       case 'turn:complete': {

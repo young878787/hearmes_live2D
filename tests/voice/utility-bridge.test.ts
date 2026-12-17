@@ -80,6 +80,7 @@ interface SentEvent {
 function createHarness(mode: AppMode = 'full') {
   const sent: SentEvent[] = []
   const submitted: string[] = []
+  const interrupted: number[] = []
   const hub = {
     send: (event: string, payload: unknown) => {
       sent.push({ event, payload })
@@ -94,6 +95,9 @@ function createHarness(mode: AppMode = 'full') {
     mode: () => mode,
     onSubmit: (text) => {
       submitted.push(text)
+    },
+    onBargeIn: () => {
+      interrupted.push(interrupted.length)
     }
   })
 
@@ -104,7 +108,7 @@ function createHarness(mode: AppMode = 'full') {
     child.deliver(data)
   }
 
-  return { bridge, sent, submitted, deliver }
+  return { bridge, sent, submitted, interrupted, deliver }
 }
 
 /** 取最近一次送到 Renderer 的 `app:asr`。 */
@@ -314,6 +318,18 @@ describe('utility bridge', () => {
     bridge.start()
     deliver({ type: 'error', stage: 'asr', message: '找不到 ASR 模型', fatal: false })
     expect(sent).toEqual([{ event: 'app:error', payload: { message: '語音引擎（asr）：找不到 ASR 模型' } }])
+  })
+
+  it('持續人聲觸發 Barge-in，但不動收音狀態', () => {
+    const { bridge, sent, interrupted, deliver } = createHarness()
+    bridge.start()
+    deliver({ type: 'speech:sustained', atMs: 1000, speechMs: 200 })
+
+    expect(interrupted).toHaveLength(1)
+    // 收音狀態不重置：使用者正在講的這句話要留下來變成下一輪輸入。
+    expect(electronMock.state.children[0].posted).toEqual([])
+    // 打斷本身不發事件給 Renderer：cue 與 chat:clear 由 speech.interrupt() 負責。
+    expect(sent).toEqual([])
   })
 
   it('格式不符的訊息被丟掉，不會污染 Renderer', () => {

@@ -20,7 +20,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { asrPathsFromDir, loadSherpaAsr, AsrSession } from './asr'
-import { MODELS_ROOT_ENV, MODEL_DIRS, resolveModelsRoot } from './constants'
+import { BARGE_IN_SPEECH_MS, MODELS_ROOT_ENV, MODEL_DIRS, resolveModelsRoot } from './constants'
 import { WINDOW_SAMPLES } from './mel'
 import { VoicePipeline } from './pipeline'
 import { isOutboundMessage, readPcmChunk } from '@shared/utility-protocol'
@@ -145,7 +145,8 @@ export async function startUtility(
     tail,
     detector,
     lastTurnMs: () => lastTurnMs,
-    now: () => Date.now()
+    now: () => Date.now(),
+    sustainedSpeechMs: BARGE_IN_SPEECH_MS
   })
   forward = (event) => pipeline.handleTurnEvent(event)
 

@@ -64,7 +64,7 @@ flowchart TD
 - 播放順序只由 Main 保證；Renderer 只照抵達順序播、不疊聲。
 - 打斷後舊 epoch 的封包**一律丟棄、不補播**（紅線 6）；Renderer 收到 `chat:clear` 就停止播放並把嘴閉起來。
 - 過場音：run 進行中且**尚未送出任何句子**時，每 `FILLER_IDLE_MS`（800）播一條 `assets/fillers/*.wav`；送出句子後就停。檔案不存在時靜默跳過（不進版控，要先跑 `npm run gen:fillers`）。
-- **尚未接線**：圖中 `EpochGate.interrupt` 的入口是 VAD 持續人聲，但 VAD→打斷的接線屬 S7，目前只有 `pipeline.interrupt()` 這個入口，沒有東西會呼叫它。
+- 圖中 `EpochGate.interrupt` 的入口是 G 節的 `speech:sustained`（VAD 持續人聲 ≥ `BARGE_IN_SPEECH_MS` 200ms）；閒置時開口說話不會有任何副作用，因為 `interrupt()` 在沒有進行中的輪次時直接返回。
 
 ## G. 收音與輪次判定
 
@@ -79,10 +79,14 @@ flowchart TD
     Valid -- "是" --> Mode{"模式不是 muted？"}
     Mode -- "否" --> Standby["⏭️ 靜音待機：不收音"]
     Mode -- "是" --> Relay["utilityBridge.feed → utilityProcess.postMessage"]
-    Relay --> Utility["utility process：VAD 斷句 → 串流 ASR"]
-    Utility -- "asr:partial／asr:final" --> Transcript["TurnTranscript：串成整輪文字"]
-    Transcript --> Asr["✅ hub.send app:asr（狀態列邊講邊出字）"]
-    Utility -- "turn:complete" --> Reason{"結算原因可送？"}
+    Relay --> Vad["utility process：Silero VAD"]
+    Vad -- "首次偵測到人聲" --> Start["speech:start"]
+    Vad -- "持續人聲 ≥ 200ms" --> Sustain["speech:sustained（每段只發一次）"]
+    Sustain --> Barge["speech.interrupt：epoch+1 → F 節"]
+    Vad -- "交出完整段" --> Asr["串流 ASR：asr:partial → asr:final"]
+    Asr --> Transcript["TurnTranscript：串成整輪文字"]
+    Transcript --> Show["✅ hub.send app:asr（狀態列邊講邊出字）"]
+    Vad -- "Smart Turn 判定講完" --> Reason{"結算原因可送？"}
     Reason -- "cancelled" --> Discard["⏭️ 丟棄本輪文字"]
     Reason -- "model／silence-timeout／fallback-silence／too-short" --> Submit["speech.sendText：整輪送 Hermes"]
 ```
@@ -92,6 +96,10 @@ flowchart TD
 - **模型根目錄用 `HERMES_MODELS_ROOT` 環境變數傳**：utility 在模組載入階段就要解析路徑，不能等第一封訊息。
 - **一輪可能有好幾句** `asr:final`，`TurnTranscript` 串成整輪才送 Hermes；中文相連不補空白，摻到英數才補一個空白。
 - `cancelled`（打斷或停止）的輪次**不送 Hermes**，對齊紅線 6「打斷後舊 epoch 的封包一律丟棄」。
+- **Barge-in 只打斷輸出、不重置收音**：`speech:sustained` 只呼叫 `speech.interrupt()`，
+  不送 `barge-in` 給 utility——否則會把使用者正在講的這句話一起丟掉。
+  門檻 `BARGE_IN_SPEECH_MS`（200）的目的是濾掉清喉嚨與敲桌子，不是濾掉角色自己的聲音
+  （那靠 `getUserMedia` 的 AEC3）；殘留迴授造成的誤觸發要在 R8 人工驗收時量。
 - 權限：`installPermissionHandler()` 只核准 `media` 與 `display-capture`，其他權限一律拒絕。
 - 缺模型不炸：utility 載不到 VAD／ASR／Smart Turn 時發 `error`（`fatal: false`），Main 轉成 `app:error`，其他階段照常降級運行。
-- **尚未接線**：VAD 持續人聲 → `pipeline.interrupt()`（見 F 的最後一行）屬 S7；`app:asr` 只顯示在狀態列，沒有獨立字幕層。
+- **尚未接線**：`app:asr` 只顯示在狀態列，沒有獨立字幕層。

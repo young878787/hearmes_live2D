@@ -64,6 +64,14 @@ export type OutboundMessage =
   | { type: 'error'; stage: UtilityStage; message: string; fatal: boolean }
   /** VAD 偵測到開始說話。 */
   | { type: 'speech:start'; atMs: number }
+  /**
+   * VAD 偵測到「持續人聲」超過 `BARGE_IN_SPEECH_MS`（200ms）。
+   *
+   * 這是 Barge-in（S7）的觸發訊號：utility 只知道有沒有有人聲，**不知道**角色是不是正在講話，
+   * 所以它只回報事實，要不要打斷由 Main 決定（`speech.interrupt()` 在沒有進行中的輪次時是 no-op）。
+   * 每段說話只發一次。
+   */
+  | { type: 'speech:sustained'; atMs: number; speechMs: number }
   /** VAD 交出一段完整語音（已送進 ASR 與 Smart Turn）。 */
   | { type: 'speech:end'; atMs: number; durationMs: number }
   /** 串流 ASR 的部分結果（泡泡可以提前顯示，但 S6 前不要急著上字幕）。 */
@@ -144,6 +152,8 @@ export function isOutboundMessage(value: unknown): value is OutboundMessage {
       return isUtilityStage(value['stage']) && typeof value['message'] === 'string' && typeof value['fatal'] === 'boolean'
     case 'speech:start':
       return typeof value['atMs'] === 'number'
+    case 'speech:sustained':
+      return typeof value['atMs'] === 'number' && typeof value['speechMs'] === 'number'
     case 'speech:end':
       return typeof value['atMs'] === 'number' && typeof value['durationMs'] === 'number'
     case 'asr:partial':

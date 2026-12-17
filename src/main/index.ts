@@ -132,6 +132,11 @@ function start(): void {
     mode: () => hub.mode,
     onSubmit: (text) => {
       void speech.sendText(text)
+    },
+    // S7 Barge-in：VAD 持續人聲就把這一輪作廢。沒有進行中的輪次時 `interrupt()` 是 no-op，
+    // 所以閒置時開口說話不會有任何副作用。
+    onBargeIn: () => {
+      speech.interrupt()
     }
   })
 
