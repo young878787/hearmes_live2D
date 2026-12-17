@@ -1,7 +1,6 @@
 /**
  * `src/main/index.ts` 啟動接線：把 Electron 與各模組換成假物件，實際跑一次啟動流程。
- *
- * `it.fails` 是 2026-12-17 盤點到的已知缺口（計畫 §6）：功能補上後會轉紅，屆時改回 `it`。
+
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,7 +22,7 @@ vi.mock('../../src/main/assets', () => ({
   resolveResourcePath: (...parts: string[]) => parts.join('/')
 }))
 vi.mock('../../src/main/env', () => ({
-  loadConfig: () => ({ hermes: {}, tts: {}, translate: null, mcp: {}, local: {} })
+  loadConfig: () => ({ hermes: {}, tts: {}, translate: {}, mcp: {}, local: {} })
 }))
 vi.mock('../../src/main/hub', () => ({
   Hub: class {
@@ -36,7 +35,7 @@ vi.mock('../../src/main/hub', () => ({
 vi.mock('../../src/main/ipc', () => ({ registerIpc: fakes.registerIpc }))
 vi.mock('../../src/main/security', () => ({ installSecurity: vi.fn(), installPermissionHandler: vi.fn() }))
 vi.mock('../../src/main/tray', () => ({ createTray: vi.fn() }))
-vi.mock('../../src/main/window', () => ({ createMainWindow: () => ({}) }))
+vi.mock('../../src/main/window', () => ({ createMainWindow: () => ({ webContents: { once: vi.fn() } }) }))
 vi.mock('../../src/main/mcp/approval', () => ({ createApprovalGate: () => ({}) }))
 vi.mock('../../src/main/mcp/adapters', () => ({ createElectronAdapters: () => ({}) }))
 vi.mock('../../src/main/mcp/capture', () => ({
@@ -64,11 +63,11 @@ describe('Main 啟動接線', () => {
     expect(fakes.registerIpc).toHaveBeenCalledTimes(1)
   })
 
-  it.fails('啟動時預熱 TTS（§1.7 手段 4，2026-12-17 缺口）', () => {
+  it('啟動時預熱 TTS（§1.7 手段 4）', () => {
     expect(fakes.warmup).toHaveBeenCalled()
   })
 
-  it.fails('啟動時檢查 Hermes /health（S3，2026-12-17 缺口）', () => {
+  it('啟動時檢查 Hermes /health（S3）', () => {
     expect(fakes.health).toHaveBeenCalled()
   })
 })

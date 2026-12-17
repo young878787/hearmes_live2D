@@ -509,9 +509,8 @@ describe('語音管線：§1.7 時間戳與過場音', () => {
   })
 })
 
-// `it.fails` 是 2026-12-17 盤點到的已知缺口（計畫 §6）：功能補上後會轉紅，屆時改回 `it`。
-describe('語音管線：已知缺口（2026-12-17）', () => {
-  it.fails('run.completed 後表情回到 idle', async () => {
+describe('語音管線：idle、預熱與停止', () => {
+  it('run.completed 後表情回到 idle', async () => {
     const { pipeline, sink, hermes } = createHarness()
     void pipeline.sendText('查一下')
     await flush()
@@ -523,7 +522,7 @@ describe('語音管線：已知缺口（2026-12-17）', () => {
     expect(pick(sink, 'app:cue')).toContain('idle')
   })
 
-  it.fails('閒置超過 PREWARM_IDLE_MS 後重新預熱 TTS', async () => {
+  it('閒置超過 PREWARM_IDLE_MS 後重新預熱 TTS', async () => {
     vi.useFakeTimers()
     const hermes = createFakeHermes()
     const warmup = vi.fn(async () => ({ ok: true, detail: '', elapsedMs: 0 }))
@@ -542,5 +541,63 @@ describe('語音管線：已知缺口（2026-12-17）', () => {
     pipeline.dispose()
 
     expect(warmup).toHaveBeenCalled()
+  })
+
+  it('回 idle 排在最後一句送出之後', async () => {
+    const { pipeline, sink, hermes } = createHarness({
+      synthesize: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        return { wav: wavOf(0), durationMs: 100 }
+      }
+    })
+    void pipeline.sendText('你好')
+    await flush()
+
+    hermes.streams[0].push(delta('好的。'))
+    hermes.streams[0].end()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    const order = sink.events.map((item) => item.event).filter((name) => name === 'chat:sentence' || name === 'app:cue')
+    expect(order).toEqual(['chat:sentence', 'app:cue'])
+    expect(pick(sink, 'app:cue')).toEqual(['idle'])
+  })
+
+  it('run 進行中按停止：停聲、請遠端停，之後的文字不再出聲', async () => {
+    const { pipeline, sink, hermes } = createHarness()
+    void pipeline.sendText('講個故事')
+    await flush()
+
+    await pipeline.stop()
+    hermes.streams[0].push(delta('從前從前。'))
+    await flush()
+
+    expect(pick(sink, 'chat:clear')).toHaveLength(1)
+    expect(sink.states.at(-1)).toBe('stopping')
+    expect(hermes.stopCalls).toEqual(['run-1'])
+    expect(sentences(sink)).toEqual([])
+  })
+
+  it('run 已結束只剩語音在播時按停止：停聲，但不進 stopping', async () => {
+    const { pipeline, sink, hermes } = createHarness()
+    void pipeline.sendText('你好')
+    await flush()
+    hermes.streams[0].end()
+    await flush()
+
+    await pipeline.stop()
+
+    expect(pick(sink, 'chat:clear')).toHaveLength(1)
+    expect(sink.states).not.toContain('stopping')
+    expect(hermes.stopCalls).toEqual([])
+  })
+
+  it('打斷之後狀態回到 idle', async () => {
+    const { pipeline, sink } = createHarness()
+    void pipeline.sendText('講個故事')
+    await flush()
+
+    pipeline.interrupt()
+
+    expect(sink.states.at(-1)).toBe('idle')
   })
 })

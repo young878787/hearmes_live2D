@@ -35,6 +35,8 @@ flowchart TD
 - **只有第一句廣播給 Renderer 的 `app:latency`**：R7 量的是首音延遲，其餘句子只記 log。
 - 斷句器逐字吃 delta，句末標點（。！？）一定切、停頓標點（，、）只在搶快時切；字數切點**只看切點左邊一字**，避免切斷單字，也保證「逐字餵入＝整段餵入」。
 - 翻譯的 user 訊息帶**已翻譯的前文**（§1.4.1），所以後面的句子知道前面講了什麼。
+- 事件串流結束且**每一句都送出後**，才 `hub.send app:cue`：`idle`；太早送會被晚到的情緒 cue 蓋掉。
+- 距離上次用到 TTS 超過 `PREWARM_IDLE_MS`（5 分鐘）時，開新一輪會同時呼叫 `tts.warmup`；要排在清掉上一輪（`abortAll`）之後。
 - 卡片（`card:` 圍籬）只進 Renderer，**永不進 TTS**。
 - 逾時：翻譯與 TTS 各 `TRANSLATE_TIMEOUT_MS`／`TTS_TIMEOUT_MS`（8 秒），超過就放棄**那一句**，不放棄整輪。
 
@@ -56,12 +58,17 @@ flowchart TD
     Interrupt["VAD 偵測到持續人聲（S7）"] --> Bump["EpochGate.interrupt：epoch+1"]
     Bump --> StopAll["abort 在途請求＋清佇列＋chat:clear"]
     StopAll --> Cue["✅ hub.send app:cue：listening"]
+    Stop["ipc：app:stop"] --> Mute["這一輪靜音：abortAll＋清佇列＋chat:clear"]
+    Mute --> Done{"事件串流已結束？"}
+    Done -- "是" --> Idle["✅ hub.send app:cue：idle"]
+    Done -- "否" --> Remote["✅ stopping＋hermes.stop，等 run.cancelled"]
 ```
 
 - **為什麼要佇列**：句子是平行處理的，第 n+1 句的合成很可能比第 n 句先完成；直接送會先播後面的句子。
 - **每一輪的 seq 都從 0 起算**，所以換 epoch 時起算點直接歸零，不必等第一句抵達才決定。
 - 失敗的句子也算「到齊」（送一筆 `wav: null`），佇列不會因為某句失敗而永久卡住。
 - 播放順序只由 Main 保證；Renderer 只照抵達順序播、不疊聲。
+- 打斷（`interrupt`）同時把 run 狀態設回 `idle`：舊串流的終止事件不會再被處理。
 - 打斷後舊 epoch 的封包**一律丟棄、不補播**（紅線 6）；Renderer 收到 `chat:clear` 就停止播放並把嘴閉起來。
 - 過場音：run 進行中且**尚未送出任何句子**時，每 `FILLER_IDLE_MS`（800）播一條 `assets/fillers/*.wav`；送出句子後就停。檔案不存在時靜默跳過（不進版控，要先跑 `npm run gen:fillers`）。
 - 圖中 `EpochGate.interrupt` 的入口是 G 節的 `speech:sustained`（VAD 持續人聲 ≥ `BARGE_IN_SPEECH_MS` 200ms）；閒置時開口說話不會有任何副作用，因為 `interrupt()` 在沒有進行中的輪次時直接返回。

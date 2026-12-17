@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import type { AppConfig } from '@shared/env-schema'
+import type { McpStatus } from '@shared/ipc'
 import { createLogger } from '@shared/log'
 import { registerAssetProtocol, registerAssetScheme, resolveResourcePath } from './assets'
 import { loadConfig } from './env'
@@ -98,23 +99,30 @@ function start(): void {
       })
     }
   })
+  // Renderer 載入完成前送的事件會被丟掉，MCP 狀態要記下來補送。
+  let mcpStatus: McpStatus | null = null
   const mcp = createLocalMcpServer({
     mcp: config.mcp,
     local: config.local,
     adapters: createElectronAdapters(() => capture.requestPng()),
     approval,
     logger: log,
-    onStatus: (status) => hub.send('app:mcp', status)
+    onStatus: (status) => {
+      mcpStatus = status
+      hub.send('app:mcp', status)
+    }
   })
 
   // 語音管線（計畫 §1.4）：Hermes 中文串流 → 斷句 → 翻譯 → TTS → 播放佇列 → Renderer。
   const hermes = createRunsClient(config.hermes)
   const prompt = loadTranslatePrompt()
   const tts = createTtsClient(config.tts)
+  // 翻譯設定與提示詞都齊了才跑語音軌；少一個就退回「只顯示中文泡泡」。
+  const translate =
+    config.translate !== null && prompt !== null ? createTranslator(config.translate, { systemPrompt: prompt }) : null
   const speech = createSpeechPipeline({
     hermes,
-    // 翻譯設定與提示詞都齊了才跑語音軌；少一個就退回「只顯示中文泡泡」。
-    translate: config.translate !== null && prompt !== null ? createTranslator(config.translate, { systemPrompt: prompt }) : null,
+    translate,
     tts,
     mode: () => hub.mode,
     sink: hub,
@@ -152,6 +160,24 @@ function start(): void {
     pushPcm: (samples) => voice.feed(samples),
     bargeIn: () => voice.bargeIn(),
     stopListening: () => voice.stop()
+  })
+
+  // 連線預熱（§1.7 手段 4）：有語音軌才需要，讓第一句不用等 GPU 熱機。
+  if (translate !== null) {
+    void tts.warmup().then((result) => {
+      log[result.ok ? 'info' : 'warn']('TTS 預熱', { detail: result.detail, elapsedMs: result.elapsedMs })
+    })
+  }
+
+  // 啟動就檢查 Hermes 連不連得上，不要等到第一次講話才發現。
+  const health = hermes.health()
+  win.webContents.once('did-finish-load', () => {
+    if (mcpStatus !== null) hub.send('app:mcp', mcpStatus)
+    void health.then((result) => {
+      if (result.ok) return
+      log.warn('Hermes /health 失敗', { detail: result.detail })
+      hub.send('app:error', { message: `連不上 Hermes：${result.detail ?? '沒有回應'}` })
+    })
   })
 
   // MCP 綁不上（wg IP 不在、埠被佔）不擋啟動：角色與文字對話照常，只有遠端工具不能用。

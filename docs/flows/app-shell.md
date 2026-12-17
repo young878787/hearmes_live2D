@@ -29,6 +29,7 @@ flowchart TD
 ```
 
 - `env.loadConfig` 只做「載檔＋驗證」，驗證規則在 `src/shared/env-schema.ts` 的 `parseEnv`（純函式，有單元測試）。
+- `ipc.registerIpc` 之後：有語音軌就呼叫 `tts.warmup`（§1.7 連線預熱），並呼叫 `hermes.health`；視窗 `did-finish-load` 後補送 MCP 狀態，health 失敗送 `app:error`（載入前送的事件會被丟掉）。
 - 缺變數時**不啟動**，錯誤訊息要列出全部缺項。
 - `TRANSLATE_*` 未設定不算錯誤，只印提示，語音軌停用。
 - `assets.registerAssetScheme` 一定要在 `app.whenReady()` **之前**呼叫（自訂協定的 privileges 登記時機）；`registerAssetProtocol` 則要在建視窗之前，Renderer 才拿得到 `asset://` 的模型與 Cubism Core。
