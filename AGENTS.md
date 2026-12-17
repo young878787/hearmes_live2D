@@ -30,9 +30,8 @@ Hermes Live2D 桌面語音助手：本機 Electron（Main 兼任本機後端）�
 npm run typecheck   # L0：tsc --noEmit（node＋web 兩份 tsconfig）
 npm test            # L1：vitest run，只跑純邏輯單元測試
 npm run test:watch  # L0：改哪個模組就盯哪個測試
-npm run build       # L1：electron-vite 建置 main／preload／renderer
-npm run dev         # 人工：開透明視窗（需要 .env）
-npm run package     # L2：electron-builder 打包 dmg＋nsis
+npm run build       # L1：electron-vite 建置 main／preload／renderer（utility 一起產出）
+npm run dev         # 人工：開透明視窗（需要 .env 與已取得資產）
 bash ../Rushia_on/scripts/lint.sh hearmes_live2D   # L2：lint 全套（commit 前必跑）
 ```
 

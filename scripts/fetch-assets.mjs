@@ -60,9 +60,11 @@ const ASSETS = {
 const MANUAL = [
   {
     name: 'Cubism Core',
-    file: 'vendor/cubism/live2dcubismcore.min.js',
-    hint: '到 Live2D 官方下載頁（live2d.com 的 Cubism Core for Web）同意條款後下載，解壓縮取其中的 live2dcubismcore.min.js',
-    check: path.join(root, 'vendor', 'cubism', 'live2dcubismcore.min.js')
+    file: 'vendor/cubism/live2dcubismcore.js',
+    hint:
+      '到 Live2D 官方下載頁（live2d.com 的 Cubism Core for Web）同意條款後下載，解壓縮取其中的 core 腳本；' +
+      '官方包內的檔名是 live2dcubismcore.min.js，改名成 live2dcubismcore.js 再放進來（本專案只認這個檔名）',
+    check: path.join(root, 'vendor', 'cubism', 'live2dcubismcore.js')
   },
   {
     name: 'Live2D 模型（Rushia）',

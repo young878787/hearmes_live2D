@@ -30,7 +30,7 @@
 | 用途 | 選擇 | 備註 |
 |---|---|---|
 | 建置／開發 | `electron`、`electron-vite`、`typescript`、`vite` | 用 npm（本機 Node 24／npm 11） |
-| 打包 | `electron-builder` | macOS dmg（`Info.plist` 宣告麥克風、螢幕錄製權限）、Windows nsis；個人用不簽章 |
+| 打包 | ~~`electron-builder`~~ **延後**（2026-12-17 使用者決定） | 先求「從 git clone 就能跑」；electron-builder 已從依賴移除。要打包時需補 `extraResources`（`vendor/`、`models/`、`assets/`、`prompts/`）與原生 addon 的 `asarUnpack`；`assets.ts`／`env.ts` 已先寫好打包後路徑 |
 | `.env` | Node 內建的 `process.loadEnvFile` | 不加 `dotenv`；dev 讀 repo 根目錄，打包後讀 `app.getPath('userData')/.env` |
 | Live2D | `pixi.js` v8＋社群 fork（`@naari3/pixi-live2d-display` 或 `untitled-pixi-live2d-engine`，由 S2 spike 決定） | Cubism Core 用 `scripts/fetch-assets` 下載到 `vendor/cubism/`（已 gitignore） |
 | VAD＋ASR | `sherpa-onnx-node` | 模型下載到 `models/`（已 gitignore） |
@@ -205,7 +205,7 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 7. **S7 Barge-in**：Main 端 `epoch_id` 狀態機。VAD 偵測到持續人聲 > 200ms 時 → `epoch+1`、清空 Renderer 播放、abort TTS、`POST /stop`、cue 切 `listening`；舊 epoch 的封包一律丟棄。→ vitest：狀態轉移與丟棄；R8
 8. **S8 Local MCP**：Main 內建 Streamable HTTP server（綁 `MCP_BIND_HOST`、Bearer、IP allowlist）；6 個工具（clipboard 讀寫、`open_url_or_app` 白名單、`capture_screen` 加 1 秒提示、`read_workspace_file` 防 path traversal、`notify`）；確認氣泡＋Hermes `approval.request` 串接。→ vitest：path traversal、白名單、驗證；R9
 9. **S9 Hermes 端設定**：`remote/hermes/` 放 `desktop-pet` profile 範本（SOUL 雙軌規範、停用遠端終端類 toolset、`mcp_servers` 範例），由使用者手動部署到遠端；本專案不直接改遠端。角色設定（口頭禪、對使用者的稱呼等）由使用者在 Hermes 端維護，範本不定義這些內容。→ R10
-10. **S10 跨平台打包**：electron-builder 打包 mac dmg 和 Windows nsis；處理 Windows 透明殘影和高刷新率問題；macOS 權限提示。→ R11、H4
+10. ~~**S10 跨平台打包**~~ **延後**（2026-12-17 使用者決定：「不用完整打包成 exe，先保持專案能快速從 git 部署安裝、不亂」）：electron-builder 與 `package` 腳本已移除，改把力氣放在「從 git clone → `npm install` → 取得資產 → `npm run dev`」這條路徑說清楚（README、`fetch-assets`、Cubism Core 檔名統一為 `live2dcubismcore.js`）。打包與 Windows 透明殘影、高刷新率留待未來（屆時需 H4 在 Windows 實測）。
 11. **結案**：ADR（Electron 主程序兼後端、WireGuard、`.env` 機密、模型與授權資產不進 repo）；同步 ARCHITECTURE、flows、coding-style；計畫移到 `completed/`。
 
 ## 3. 驗收計畫
@@ -247,7 +247,7 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 | H1 穿透與互動 | 透明區點下方的視窗；拖曳、縮放、摸頭 | 使用者接受 |
 | H2 開喇叭對話 | 不戴耳機對話 3 輪 | AI 的聲音沒有被辨識成使用者的輸入 |
 | H3 辨識品質 | R5 的辨識結果 | 使用者判斷是否可用 |
-| H4 Windows | 在 Windows 11 安裝 nsis 打包版並跑 R1、R7、H1 | 使用者回報 |
+| H4 Windows | ~~在 Windows 11 安裝 nsis 打包版並跑 R1、R7、H1~~ **延後**（打包延後，見 §2 S10）；等未來設定打包後再跑 | 使用者回報 |
 | H5 日文語音與標籤 | 對話 5 輪，附上翻譯前後對照的 log | 標籤沒有被唸出來，情緒符合句意；使用者聽測決定 |
 | H6 泡泡同步 | 對話 5 輪 | 中文泡泡和日文語音的開始、結束時間大致對齊；使用者接受 |
 | H7 翻譯品質 | 看 R13 的表 | 日文意思忠實、聽起來像るしあ的口吻、每句的標籤符合當句情緒和前文走向；使用者接受，或指定要改提示詞的哪些地方 |
@@ -262,7 +262,7 @@ Hermes 首字 ─→ 第一句切出 ─→ 翻譯 ─→ irodori 合成 ─→ 
 
 - **假設**：遠端 Hermes 已經在運作，使用者可以修改它的 env 和 `config.yaml`；WireGuard 本機與遠端已互通（使用者目前就這樣連）。
 - **Smart Turn 前處理**：JS 版 log-mel 要對齊 Python 實作，可能比較費工。做不到時退回「VAD 靜音門檻」，並回報給使用者決定。
-- **sherpa-onnx-node** 在 Electron ABI 上的 prebuilt 可能要 rebuild（`@electron/rebuild`）。
+- ~~**sherpa-onnx-node** 在 Electron ABI 上的 prebuilt 可能要 rebuild（`@electron/rebuild`）。~~ **已排除**（2026-12-17 實測）：`sherpa-onnx.node` 與 `onnxruntime_binding.node` 都匯出 `napi_register_module_v1`（Node-API），ABI 跨 Electron 版本穩定，不需要重編；`@electron/rebuild` 備而不用。原生 addon 的 dylib 走 `@loader_path`，且已 ad-hoc 簽章（arm64 可載入）。
 - **Pixi v8 Live2D fork** 都是社群維護，API 不穩定。
 - **Hermes MCP 退避重試**：筆電喚醒後工具恢復會有延遲（§1.6）。
 - **公開 repo 授權**：Cubism Core、Live2D 模型、ASR 模型都不進 repo；`README` 要寫清楚取得方式。`Luigi/x-asr-zh-tw-en-streaming-ft75m` 的授權還沒確認。

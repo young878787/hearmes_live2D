@@ -9,9 +9,9 @@
  * - `asset://models/...` → `<root>/models/...`（Live2D 模型、語音模型）
  * - `asset://assets/...` → `<root>/assets/...`（過場音效等執行期資產）
  *
- * `root` 在開發時是專案根目錄，打包後是 `process.resourcesPath`（electron-builder 的
- * `extraResources` 要把這三個資料夾搬過去）。**只有這三個資料夾讀得到**，
- * `.env`、原始碼、版控內容都不在可存取的範圍內。
+ * `root` 在開發時是專案根目錄；打包後是 `process.resourcesPath`，到時要把這三個資料夾
+ * 用 electron-builder 的 `extraResources` 搬過去（**打包尚未設定**，見 README）。
+ * **只有這三個資料夾讀得到**，`.env`、原始碼、版控內容都不在可存取的範圍內。
  */
 
 import { app, net, protocol } from 'electron'
@@ -30,8 +30,8 @@ export const ASSET_BUCKETS = ['vendor', 'models', 'assets'] as const
 
 export type AssetBucket = (typeof ASSET_BUCKETS)[number]
 
-/** Cubism Core 腳本相對於 `vendor` 的位置（`scripts/fetch-assets` 下載到這裡）。 */
-export const CUBISM_CORE_PATH = 'cubism/live2dcubismcore.min.js'
+/** Cubism Core 腳本相對於 `vendor` 的位置。**要自己取得**（Live2D 授權），見 `scripts/fetch-assets.mjs` 的提示。 */
+export const CUBISM_CORE_PATH = 'cubism/live2dcubismcore.js'
 
 let rootDir = ''
 
