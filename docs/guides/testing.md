@@ -16,7 +16,7 @@
 ## 測試寫在哪
 
 - 測試檔放 `tests/<領域>/<模組>.test.ts`，領域資料夾對應 `src/` 的模組界線（`tests/shared/`、`tests/hermes/`、`tests/voice/`、`tests/mcp/`、`tests/live2d/`、`tests/audio/`、`tests/epoch/`）。
-- 只測**純函式與狀態機**：不載入 `electron`、不打網路、不讀模型檔、不依賴 GPU。需要外部服務的地方用注入的 fake（型別見被测模組的 constructor 參數）。
+- 只測**純函式與狀態機**：不載入 `electron`、不打網路、不讀模型檔、不依賴 GPU。需要外部服務的地方用注入的 fake（型別見被測模組的 constructor 參數）。
 - 共用 fixture 放 `tests/fixtures/`（例如翻譯評測用的 `translate-zh.jsonl`）。
 - 需要真實遠端、模型或人工聽測的驗收，不寫進 vitest，記入計畫書的「真實環境」與「人工」表格。
 

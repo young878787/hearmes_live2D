@@ -82,7 +82,7 @@ describe('local_get_clipboard', () => {
     expect(text).toContain('已截斷')
   })
 
-  it('輸入 schema：沒有参数以外的要求', () => {
+  it('輸入 schema：沒有參數以外的要求', () => {
     const schema = findTool(harness().tools, 'local_get_clipboard').inputSchema
     expect(schema.safeParse({}).success).toBe(true)
   })
@@ -107,7 +107,7 @@ describe('local_set_clipboard', () => {
 })
 
 describe('local_open_url_or_app', () => {
-  it('http(s) 網址直接开', async () => {
+  it('http(s) 網址直接開', async () => {
     const { tools, fake } = harness()
     const result = await findTool(tools, 'local_open_url_or_app').run({ target: 'https://example.com/x' })
     expect(fake.openedUrls).toEqual(['https://example.com/x'])
@@ -139,7 +139,7 @@ describe('local_open_url_or_app', () => {
     expect(fake.openedUrls).toEqual([])
   })
 
-  it('輸入 schema：空目标與超長被擋', () => {
+  it('輸入 schema：空目標與超長被擋', () => {
     const schema = findTool(harness().tools, 'local_open_url_or_app').inputSchema
     expect(schema.safeParse({ target: '' }).success).toBe(false)
     expect(schema.safeParse({}).success).toBe(false)
@@ -148,7 +148,7 @@ describe('local_open_url_or_app', () => {
 })
 
 describe('local_capture_screen', () => {
-  it('使用者同意才截圖，回傳圖片区块', async () => {
+  it('使用者同意才截圖，回傳圖片區塊', async () => {
     const { tools, fake, approval } = harness('approved')
     const result = await findTool(tools, 'local_capture_screen').run({ reason: '想看我的畫面' })
     expect(fake.captured).toBe(1)
@@ -174,7 +174,7 @@ describe('local_capture_screen', () => {
     expect(firstText(result)).toContain('拒絕')
   })
 
-  it('逾時未確认 → 不截圖，回 isError', async () => {
+  it('逾時未確認 → 不截圖，回 isError', async () => {
     const { tools, fake } = harness('timeout')
     const result = await findTool(tools, 'local_capture_screen').run({})
     expect(fake.captured).toBe(0)
@@ -182,7 +182,7 @@ describe('local_capture_screen', () => {
     expect(firstText(result)).toContain('逾時')
   })
 
-  it('輸入 schema：reason 可有可无、最長 200', () => {
+  it('輸入 schema：reason 可有可無、最長 200', () => {
     const schema = findTool(harness().tools, 'local_capture_screen').inputSchema
     expect(schema.safeParse({}).success).toBe(true)
     expect(schema.safeParse({ reason: 'r'.repeat(201) }).success).toBe(false)
@@ -234,7 +234,7 @@ describe('local_read_workspace_file', () => {
     expect(firstText(result)).toContain('找不到')
   })
 
-  it('adapter 回报截断時附上說明', async () => {
+  it('adapter 回報截斷時附上說明', async () => {
     const { tools, fake } = harness()
     fake.fileText = 'x'.repeat(MAX_FILE_BYTES + 10)
     const text = firstText(await findTool(tools, 'local_read_workspace_file').run({ path: 'todo.md' }))
@@ -256,7 +256,7 @@ describe('local_notify', () => {
     expect(firstText(result)).toContain('系統通知')
   })
 
-  it('輸入 schema：标題必填且有長度上限', () => {
+  it('輸入 schema：標題必填且有長度上限', () => {
     const schema = findTool(harness().tools, 'local_notify').inputSchema
     expect(schema.safeParse({ title: 't', body: '' }).success).toBe(true)
     expect(schema.safeParse({ title: '', body: 'b' }).success).toBe(false)

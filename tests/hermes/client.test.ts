@@ -380,7 +380,7 @@ describe('createRunsClient：HTTP 錯誤分類', () => {
     expect((error as HermesError).message).toContain(String(status))
   })
 
-  it('錯誤訊息带 Hermes 给的原因', async () => {
+  it('錯誤訊息帶 Hermes 給的原因', async () => {
     const { fetch } = runsRoute([], {
       startStatus: 401,
       startPayload: { error: { code: 'unauthorized', message: 'invalid api key' } }
@@ -539,7 +539,7 @@ describe('createRunsClient：stop 與 approval', () => {
     })
   })
 
-  it('approve 带 request_id 與 choice', async () => {
+  it('approve 帶 request_id 與 choice', async () => {
     const { fetch, calls } = routeFetch(() => jsonResponse(200, { status: 'ok' }))
     await createRunsClient(CONFIG, { fetch }).approve('run_1', 'prompt_9', 'once', { executionGeneration: 3 })
 

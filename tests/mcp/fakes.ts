@@ -95,7 +95,7 @@ export function missingPathError(target: string): NodeJS.ErrnoException {
 
 /**
  * 假的路徑解析器：map 裡有的路徑回傳對應值，其他一律當作不存在（ENOENT）。
- * 用来模擬 symlink 跳出授權目錄，不需要真的建檔案。
+ * 用來模擬 symlink 跳出授權目錄，不需要真的建檔案。
  */
 export function fakePathResolver(entries: Record<string, string>): PathResolver {
   return (target: string) => {
@@ -113,7 +113,7 @@ export interface FakeApproval {
   cancelAllCalls(): number
 }
 
-/** 固定回傳某個決定的確認閘門；`prompts` 可以檢查工具丟出来的內容。 */
+/** 固定回傳某個決定的確認閘門；`prompts` 可以檢查工具丟出來的內容。 */
 export function createFakeApproval(decision: ApprovalDecision): FakeApproval {
   const prompts: ApprovalPrompt[] = []
   let cancelled = 0

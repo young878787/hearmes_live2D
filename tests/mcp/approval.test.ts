@@ -9,7 +9,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** 收集 dispatch 丟出来的確认請求，并用固定的 id 产生器方便断言。 */
+/** 收集 dispatch 丟出來的確認請求，並用固定的 id 產生器方便斷言。 */
 function setup(options: { timeoutMs?: number } = {}) {
   const prompts: ApprovalPrompt[] = []
   const gate = createApprovalGate({
@@ -23,7 +23,7 @@ function setup(options: { timeoutMs?: number } = {}) {
 }
 
 describe('createApprovalGate', () => {
-  it('丟給 UI 的確认請求帶 id、title、detail 與逾時毫秒', async () => {
+  it('丟給 UI 的確認請求帶 id、title、detail 與逾時毫秒', async () => {
     const { gate, prompts } = setup()
     const pending = gate.confirm({ title: '要截圖嗎？', detail: '遠端要求截圖' })
     expect(prompts).toEqual([
@@ -68,7 +68,7 @@ describe('createApprovalGate', () => {
     expect(await pending).toBe('timeout')
   })
 
-  it('回答過或亂數 id 都回 false，重複回答不會改结果', async () => {
+  it('回答過或亂數 id 都回 false，重複回答不會改結果', async () => {
     const { gate } = setup()
     const pending = gate.confirm({ title: 't', detail: 'd' })
     gate.resolve('id-0', false)
@@ -77,7 +77,7 @@ describe('createApprovalGate', () => {
     expect(gate.resolve('不存在的 id', true)).toBe(false)
   })
 
-  it('cancelAll 把還在等的請求全部当拒絕', async () => {
+  it('cancelAll 把還在等的請求全部當拒絕', async () => {
     const { gate } = setup()
     const first = gate.confirm({ title: 'a', detail: 'd' })
     const second = gate.confirm({ title: 'b', detail: 'd' })
@@ -88,7 +88,7 @@ describe('createApprovalGate', () => {
     expect(gate.pending()).toBe(0)
   })
 
-  it('UI 在 dispatch 里直接回答也来得及（不會漏掉结果）', async () => {
+  it('UI 在 dispatch 裡直接回答也來得及（不會漏掉結果）', async () => {
     const gate = createApprovalGate({
       dispatch: (prompt) => {
         gate.resolve(prompt.id, true)
@@ -99,7 +99,7 @@ describe('createApprovalGate', () => {
     expect(gate.pending()).toBe(0)
   })
 
-  it('逾時后使用者才回答，不會影響已结算的請求', async () => {
+  it('逾時後使用者才回答，不會影響已結算的請求', async () => {
     vi.useFakeTimers()
     const { gate } = setup({ timeoutMs: 100 })
     const pending = gate.confirm({ title: 't', detail: 'd' })

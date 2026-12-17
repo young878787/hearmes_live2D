@@ -41,13 +41,13 @@ describe('decideRoute', () => {
     expect(decideRoute('GET', 'session-a', known)).toEqual({ action: 'existing', sessionId: 'session-a' })
   })
 
-  it('不认識的 session 回 unknown_session（404）', () => {
+  it('不認識的 session 回 unknown_session（404）', () => {
     expect(decideRoute('POST', 'session-z', known)).toEqual({ action: 'unknown_session' })
   })
 })
 
 describe('isInitializeRequest', () => {
-  it('认得 initialize，其他方法與乱数都不认', () => {
+  it('認得 initialize，其他方法與亂數都不認', () => {
     expect(isInitializeRequest({ method: 'initialize', params: {} })).toBe(true)
     expect(isInitializeRequest({ method: 'tools/list' })).toBe(false)
     expect(isInitializeRequest([{ method: 'initialize' }, { method: 'tools/list' }])).toBe(true)
@@ -68,7 +68,7 @@ describe('readJsonBody', () => {
     expect(result).toEqual({ ok: true, value: { jsonrpc: '2.0', method: 'initialize' } })
   })
 
-  it('空 body 與坏 JSON 都有明確錯誤', async () => {
+  it('空 body 與壞 JSON 都有明確錯誤', async () => {
     expect((await readJsonBody(source())).ok).toBe(false)
     const bad = await readJsonBody(source('{not json'))
     expect(bad.ok).toBe(false)
@@ -96,13 +96,13 @@ describe('createLocalMcpServer', () => {
     }
   }
 
-  it('還沒启动時状态是 disabled', () => {
+  it('還沒啟動時状態是 disabled', () => {
     const server = createLocalMcpServer(options())
     expect(server.status()).toEqual({ status: 'disabled', detail: '尚未啟動' })
     expect(server.sessionCount()).toBe(0)
   })
 
-  it('MCP_BIND_HOST 是 0.0.0.0／:: 時拒絕启动（不绑全部接口）', async () => {
+  it('MCP_BIND_HOST 是 0.0.0.0／:: 時拒絕啟動（不綁全部介面）', async () => {
     for (const host of ['0.0.0.0', '::', '*']) {
       const server = createLocalMcpServer({ ...options(), mcp: { ...mcpConfig(), bindHost: host } })
       await expect(server.start(), host).rejects.toThrow('只綁本機 wg IP')
@@ -110,7 +110,7 @@ describe('createLocalMcpServer', () => {
     }
   })
 
-  it('沒启动也能 stop（不會喷錯）', async () => {
+  it('沒啟動也能 stop（不會噴錯）', async () => {
     const server = createLocalMcpServer(options())
     await expect(server.stop()).resolves.toBeUndefined()
   })
@@ -148,7 +148,7 @@ describe('MCP 工具（in-memory transport，不綁埠、不打網路）', () =>
     await client.close()
   })
 
-  it('callTool 可以讀写剪贴簿、發通知、开白名單內的 App', async () => {
+  it('callTool 可以讀寫剪貼簿、發通知、開白名單內的 App', async () => {
     const client = await connectedClient()
     const set = await client.callTool({ name: 'local_set_clipboard', arguments: { text: 'こんにちは' } })
     expect((set as { isError?: boolean }).isError).toBeFalsy()
@@ -194,7 +194,7 @@ describe('MCP 工具（in-memory transport，不綁埠、不打網路）', () =>
     await client.close()
   })
 
-  it('截圖要经過確认：同意才回圖片，拒絕回 isError', async () => {
+  it('截圖要經過確認：同意才回圖片，拒絕回 isError', async () => {
     const approved = await connectedClient('approved')
     const shot = await approved.callTool({ name: 'local_capture_screen', arguments: { reason: '看一下' } })
     const blocks = (shot as { content: Array<{ type?: string }> }).content
@@ -241,7 +241,7 @@ describe('MCP 工具（in-memory transport，不綁埠、不打網路）', () =>
 })
 
 describe('MCP 端點設定', () => {
-  it('端點路徑是 /mcp，Hermes 的 mcp_servers.url 要指到這里', () => {
+  it('端點路徑是 /mcp，Hermes 的 mcp_servers.url 要指到這裡', () => {
     expect(MCP_ENDPOINT_PATH).toBe('/mcp')
   })
 

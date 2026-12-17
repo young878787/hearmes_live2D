@@ -30,7 +30,7 @@ describe('parseRunsEvent', () => {
     })
   })
 
-  it('tool.completed：error 是布林，duration 换算成秒', () => {
+  it('tool.completed：error 是布林，duration 換算成秒', () => {
     const event = parseRunsEvent(
       frame({
         event: 'tool.completed',
@@ -58,7 +58,7 @@ describe('parseRunsEvent', () => {
     expect(event).toMatchObject({ type: 'tool.completed', error: false })
   })
 
-  it('run.completed：带 completed／partial／interrupted', () => {
+  it('run.completed：帶 completed／partial／interrupted', () => {
     const event = parseRunsEvent(frame({ event: 'run.completed', run_id: 'run_1', completed: true, partial: false }))
     expect(event).toMatchObject({ type: 'run.completed', completed: true, partial: false, interrupted: false, error: null })
   })

@@ -32,7 +32,7 @@ export interface LocalMcpServerOptions {
   mcp: McpConfig
   local: LocalConfig
   adapters: McpAdapters
-  /** 截圖等動作的確認闸門；由 Main 接線到 UI。 */
+  /** 截圖等動作的確認閘門；由 Main 接線到 UI。 */
   approval: ApprovalGate
   logger?: Logger
   /** 路徑解析器；測試注入假的就不會碰真實檔案系統。 */
@@ -272,7 +272,7 @@ export function createLocalMcpServer(options: LocalMcpServerOptions): LocalMcpSe
       if (server !== null) {
         await new Promise<void>((resolve) => {
           server.close(() => resolve())
-          // 關掉還開著的 SSE 串流，否则 stop() 會一直等。
+          // 關掉還開著的 SSE 串流，否則 stop() 會一直等。
           server.closeAllConnections?.()
         })
       }

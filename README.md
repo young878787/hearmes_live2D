@@ -69,4 +69,4 @@ npm run dev               # 開透明視窗（需要 `.env` 完整，否則啟�
 
 ## 授權
 
-程式碼：MIT。第三方模型、Live2D 模型與 Cubism Core 各依其原始授權，**不随本 repo 配發**。
+程式碼：MIT。第三方模型、Live2D 模型與 Cubism Core 各依其原始授權，**不隨本 repo 配發**。

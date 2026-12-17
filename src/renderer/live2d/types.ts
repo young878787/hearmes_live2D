@@ -51,5 +51,5 @@ export const MIN_SCALE = 0.5
 /** 模型縮放上限（滾輪縮放用）。 */
 export const MAX_SCALE = 2
 
-/** alpha 取样的間隔（毫秒）：命中測試不需要 60fps，降低取樣成本。 */
+/** alpha 取樣的間隔（毫秒）：命中測試不需要 60fps，降低取樣成本。 */
 export const HIT_SNAPSHOT_INTERVAL_MS = 100
