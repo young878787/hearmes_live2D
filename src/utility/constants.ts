@@ -8,9 +8,13 @@
 
 import { join } from 'node:path'
 
-// 取樣率與 PCM 塊長的正本在 `@shared/constants`（Renderer 也要用，依賴方向不允許
-// renderer import utility），這裡重新匯出，讓 utility 內的 import 不用改。
-export { PCM_CHUNK_SAMPLES, PCM_FLOAT32, SAMPLE_RATE } from '@shared/constants'
+// 取樣率、PCM 塊長與模型根目錄環境變數的正本在 `@shared/constants`
+// （Renderer 與 Main 也要用，依賴方向不允許 utility import main），
+// 這裡先 import 再重新匯出：`export … from` 不會在本地建立綁定，
+// 而下面的 `resolveModelsRoot()` 要用 `MODELS_ROOT_ENV` 當預設值。
+import { MODELS_ROOT_ENV, PCM_CHUNK_SAMPLES, PCM_FLOAT32, SAMPLE_RATE } from '@shared/constants'
+
+export { MODELS_ROOT_ENV, PCM_CHUNK_SAMPLES, PCM_FLOAT32, SAMPLE_RATE }
 
 // ── Silero VAD（總體計畫 §2.1 第 2 階段）───────────────────────────────
 
@@ -112,9 +116,6 @@ export const MODEL_DIRS = {
 
 /** 預設模型根目錄（相對於 app 根目錄）。可用 `start` 訊息或環境變數覆寫。 */
 export const DEFAULT_MODELS_ROOT = 'models'
-
-/** 覆寫模型根目錄的環境變數（只有路徑，不是機密）。 */
-export const MODELS_ROOT_ENV = 'HERMES_MODELS_ROOT'
 
 /**
  * 組出模型檔的絕對路徑。`root` 已解析過（見 `resolveModelsRoot`）。

@@ -8,6 +8,7 @@ import type { AppConfig } from '@shared/env-schema'
 import type { CaptureResult, PlaybackStartReport } from '@shared/ipc'
 import { createLogger } from '@shared/log'
 import type { AppMode } from '@shared/types'
+import { readPcmChunk } from '@shared/utility-protocol'
 import { CUBISM_CORE_PATH, toAssetUrl, toModelAssetUrl } from './assets'
 import type { Hub } from './hub'
 
@@ -24,6 +25,14 @@ export interface IpcServices {
   resolveApproval?(id: string, approved: boolean): boolean
   /** Renderer 回報某一句開始播放（§1.7 量首音延遲用）。 */
   reportPlayback?(report: PlaybackStartReport): void
+  /** 開始聆聽（S4）：起 utility process。重複呼叫是 no-op。 */
+  listen?(): void
+  /** Renderer 送來的一串 16k mono float32（高頻路徑）。 */
+  pushPcm?(samples: Float32Array): void
+  /** 打斷本輪收音（S7 的 Barge-in）。 */
+  bargeIn?(): void
+  /** 結算本輪收音（utility 常駐，模型不卸載）。 */
+  stopListening?(): void
 }
 
 const MODES: AppMode[] = ['full', 'visual', 'voice', 'muted']
@@ -129,5 +138,29 @@ export function registerIpc(hub: Hub, config: AppConfig, services: Partial<IpcSe
   ipcMain.handle('app:playback-started', (_event, report: unknown) => {
     if (!services.reportPlayback) return
     services.reportPlayback(asPlaybackStartReport(report))
+  })
+
+  // ── 收音（S4）─────────────────────────────────────────────
+  // pcm 是高頻路徑（16k mono float32、每秒 10 塊），用 `ipcMain.on` 而不是 `handle`：
+  // 不需要回音、不必等 RPC 往返，控制類（起停、打斷）才用 handle。
+
+  ipcMain.handle('voice:listen', () => {
+    services.listen?.()
+  })
+
+  ipcMain.on('voice:pcm', (_event, samples: unknown) => {
+    if (!services.pushPcm) return
+    // Renderer 不是可信任來源：跨 IPC 過來的 TypedArray 可能變身，先驗證再往下傳。
+    const chunk = readPcmChunk(samples)
+    if (chunk === null) return
+    services.pushPcm(chunk)
+  })
+
+  ipcMain.on('voice:barge-in', () => {
+    services.bargeIn?.()
+  })
+
+  ipcMain.handle('voice:stop', () => {
+    services.stopListening?.()
   })
 }

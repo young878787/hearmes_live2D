@@ -70,3 +70,10 @@ export const PCM_CHUNK_SAMPLES = 1_600
 
 /** PCM 塊的型別標記：Float32、單聲道、[-1, 1]。 */
 export const PCM_FLOAT32 = true
+
+/**
+ * 覆寫模型根目錄的環境變數（只有路徑，不是機密）。
+ * Main 用 `utilityProcess.fork()` 的 `env` 傳給 utility；utility 端正本在
+ * `src/utility/constants.ts`（那裏會重新匯出這一份），避免兩邊字串不同步。
+ */
+export const MODELS_ROOT_ENV = 'HERMES_MODELS_ROOT'

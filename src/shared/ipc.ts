@@ -132,5 +132,21 @@ export interface HermesApi {
   resolveCapture(result: CaptureResult): Promise<void>
   /** 回報開始播放（§1.7 的 `playedMs`）；只有第一句有意義，Main 會自己忽略重複回報。 */
   reportPlaybackStart(report: PlaybackStartReport): Promise<void>
+
+  /**
+   * 開始聆聽（S4）：Main 起 utility process 並開始收音訊。重複呼叫是 no-op。
+   * 模型載入是非同步的，這裡**不等待**；載好或載失敗都由 `app:error` 回報。
+   */
+  listen(): Promise<void>
+  /**
+   * 送一串音訊給 utility（16k、單聲道、float32）。
+   * 高頻路徑（每秒 10 塊），所以走 `send` 而不是 `invoke`：不等回音、不佔 RPC。
+   */
+  pushPcm(samples: Float32Array): void
+  /** 打斷（S7）：丟掉本輪 VAD／ASR／Smart Turn 狀態，重新聆聽。 */
+  bargeIn(): void
+  /** 結算本輪收音並釋放串流（utility 常駐，模型不卸載）。 */
+  stopListening(): Promise<void>
+
   on<K extends RendererEventName>(event: K, callback: (payload: RendererEventMap[K]) => void): Unsubscribe
 }

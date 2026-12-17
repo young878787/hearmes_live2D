@@ -17,13 +17,15 @@ Hermes Live2D 桌面助手：本機 Electron 客戶端 ＋ 遠端 Hermes 大腦 
 | 程序 | 目錄 | 職責 | 禁止 |
 |---|---|---|---|
 | **Main**（本機後端） | `src/main/` | 讀 `.env`；Hermes Runs client（SSE）；斷句 → 翻譯 → 標籤校正 → TTS 的逐句管線；`epoch` 狀態機；Local MCP Server；視窗、托盤、穿透；IPC 中樞 | 不做 ONNX 推論、不渲染 |
-| **Utility**（語音） | `src/utility/` | sherpa-onnx-node 的 Silero VAD＋串流 ASR；onnxruntime-node 的 Smart Turn | 不碰網路與機密 |
+| **Utility**（語音） | `src/utility/` | sherpa-onnx-node 的 Silero VAD＋串流 ASR；onnxruntime-node 的 Smart Turn | 不碰網路與機密；音訊一律經 Main 中繼 |
 | **Renderer**（透明視窗） | `src/renderer/` | PixiJS＋Live2D 渲染與嘴型；`getUserMedia`（AEC3）收音；播放與泡泡同步；alpha 命中測試 | 拿不到機密、不打網路（CSP `connect-src 'self' asset:`，`asset:` 是 Main 註冊的本機檔案協定） |
 | **共用** | `src/shared/` | 型別、常數、`.env` 契約、IPC 契約、utility 的 MessagePort 契約、CSP、logger | 純資料與純函式，不 import `electron`、不做 IO |
 
 依賴方向只允許：`renderer → shared`、`preload → shared`、`main → shared`、`utility → shared`。**`main` 與 `utility` 不得被 `renderer` import**；`shared` 不得 import 任何程序專屬模組。
 
 ## 主要資料流
+
+輸出（Hermes → 嘴巴與泡泡）：
 
 ```text
 Hermes SSE（中文串流）
@@ -33,11 +35,24 @@ Hermes SSE（中文串流）
   → 標籤校正器（全形轉半形、小寫、補句首語氣標籤、範圍標籤白名單）
   → irodori-tts（一句一個請求，chunking 關閉）
   → 依 (epoch, seq) 排序的播放佇列
-  → Renderer：wav 解碼 → RingBuffer 播放 → RMS 驅動嘴型
+  → Renderer：wav 解碼 → AudioBufferSourceNode 播放 → RMS 驅動嘴型
               同時以「字數 ÷ 音長」打出中文泡泡
 ```
 
 任何一段失敗或逾時（8 秒）：這句不出聲，中文泡泡照樣顯示，直接下一句。
+
+輸入（麥克風 → 一整輪文字）：
+
+```text
+Renderer：getUserMedia（AEC3）→ AudioWorklet 切 100ms 塊（16k mono float32）
+  → IPC（voice:pcm）→ Main 中繼 → utility process
+  → Silero VAD 斷句 → 串流 ASR（邊講邊出字）＋ Smart Turn 判定講完沒有
+  → 一輪的多句文字串成整輪 → 送進上面的輸出管線
+```
+
+音訊與控制**全部經 Main 中繼**，不用 `MessagePort`：MessagePort 過不了 `contextBridge`，
+而且 Main 當唯一中繼點時整條路徑都在同一個眼睛底下（見 `src/main/voice/utility-bridge.ts`、
+流程圖 `docs/flows/voice-pipeline.md` 的 G 節）。
 
 ## 信任邊界
 

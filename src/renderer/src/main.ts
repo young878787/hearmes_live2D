@@ -8,6 +8,10 @@
  * - **摸頭**：按在包圍盒上方摸頭區 → 切 `happy` cue；
  * - **右鍵選單**：請 Main 彈出原生選單（模式切換、顯示／隱藏、結束）。
  *
+ * S4／S5 再接管的部分：
+ * - **收音**：`getUserMedia` → AudioWorklet 切塊 → IPC → Main → utility process（VAD＋ASR＋Smart Turn）；
+ * - **邊講邊出字**：`app:asr` 的整輪文字顯示在狀態列，講完（`final`）也留著看。
+ *
  * S6b 再接管的部分（計畫 §1.4、§1.7）：
  * - **語音播放**：`chat:sentence` 的 wav 進播放佇列（絕不疊聲）、`chat:filler` 只出聲、
  *   `chat:clear` 打斷就停聲清空；
@@ -19,6 +23,8 @@
 import { MODE_LABELS } from '@shared/constants'
 import type { PlaybackStartReport } from '@shared/ipc'
 import type { AppMode, CueId, RunState } from '@shared/types'
+import { readPcmChunk } from '@shared/utility-protocol'
+import { createAudioCapture } from '../audio/capture'
 import { BubbleTyper, createSpeechPlayer, type PlaybackStartInfo } from '../audio/playback'
 import { createLive2dStage } from '../live2d/stage'
 import { MAX_SCALE, MIN_SCALE } from '../live2d/types'
@@ -58,8 +64,17 @@ let mode: AppMode = 'full'
 let runState: RunState = 'idle'
 let scale = 1
 
+/** 目前這輪的辨識文字（S4）；空的時候狀態列不顯示這一段。 */
+let transcript = ''
+
 function renderStatus(): void {
-  status.textContent = `${MODE_LABELS[mode]}｜${STATE_LABELS[runState]}`
+  const base = `${MODE_LABELS[mode]}｜${STATE_LABELS[runState]}`
+  status.textContent = transcript.length > 0 ? `${base}｜${transcript}` : base
+  status.hidden = false
+}
+
+function showError(message: string): void {
+  status.textContent = message
   status.hidden = false
 }
 
@@ -112,8 +127,7 @@ const player = createSpeechPlayer({
   onMouth: (shape) => stage.setMouth(shape.open, shape.form),
   onError: (error) => {
     // 單句失敗不中斷其他句：狀態列顯示原因，泡泡與後續語音照常。
-    status.textContent = `語音播放失敗：${error.message}`
-    status.hidden = false
+    showError(`語音播放失敗：${error.message}`)
   }
 })
 
@@ -193,8 +207,13 @@ window.hermes.on('chat:clear', (payload) => {
 })
 
 window.hermes.on('app:error', (payload) => {
-  status.textContent = `錯誤：${payload.message}`
-  status.hidden = false
+  showError(`錯誤：${payload.message}`)
+})
+
+window.hermes.on('app:asr', (payload) => {
+  // 邊講邊出字（R5）：整輪目前已知的文字顯示在狀態列，講完（final）也留著看。
+  transcript = payload.text
+  renderStatus()
 })
 
 window.hermes.on('chat:card', (card) => {
@@ -218,8 +237,39 @@ void (async () => {
     await stage.mount(stageHost, assets)
   } catch (error) {
     // 模型載入失敗：狀態列顯示錯誤，泡泡與卡片照常運作（不能整支掛掉）。
-    status.textContent = `角色載入失敗：${error instanceof Error ? error.message : String(error)}`
-    status.hidden = false
+    showError(`角色載入失敗：${error instanceof Error ? error.message : String(error)}`)
+  }
+})()
+
+// ── 收音（S4）──────────────────────────────────────────────
+
+/**
+ * Worklet 切好的 pcm 塊出口：經 preload 送給 Main，再由 Main 中繼到 utility process。
+ *
+ * 為什麼不直接把 MessagePort 交給 utility：MessagePort 過不了 `contextBridge`，
+ * 所以走 IPC（音訊與控制同一條路徑，Main 看得見整條線）。`capture.ts` 只要求
+ * `postMessage`，這裡給一個純函式物件就能接上，不用改收音那層的介面。
+ */
+const ipcPort = {
+  postMessage(message: unknown): void {
+    const data = message as { type?: unknown; samples?: unknown } | null
+    if (data === null || data.type !== 'pcm') return
+    const samples = readPcmChunk(data.samples)
+    if (samples === null) return
+    window.hermes.pushPcm(samples)
+  }
+}
+
+const capture = createAudioCapture({ port: ipcPort })
+
+void (async () => {
+  try {
+    // 先起 utility process（模型載入非同步、不等待），再開麥；順序顛倒會丢掉前幾百毫秒。
+    await window.hermes.listen()
+    await capture.start()
+  } catch (error) {
+    // 權限被拒、沒有麥克風、worklet 載不進去：其他功能照常，只有收音不能用。
+    showError(`收音失敗：${error instanceof Error ? error.message : String(error)}`)
   }
 })()
 

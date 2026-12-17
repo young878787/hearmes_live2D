@@ -5,6 +5,7 @@
 
 import { app, BrowserWindow, dialog } from 'electron'
 import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import process from 'node:process'
 import type { AppConfig } from '@shared/env-schema'
 import { createLogger } from '@shared/log'
@@ -16,7 +17,7 @@ import { createApprovalGate } from './mcp/approval'
 import { createElectronAdapters } from './mcp/adapters'
 import { createCaptureBridge, enableDisplayMediaAutoGrant } from './mcp/capture'
 import { createLocalMcpServer } from './mcp/server'
-import { installSecurity } from './security'
+import { installSecurity, installPermissionHandler } from './security'
 import { createTray } from './tray'
 import { createMainWindow } from './window'
 import { createRunsClient } from './hermes/client'
@@ -24,6 +25,7 @@ import { createTtsClient } from './tts/client'
 import { FILLER_DIR, createFillerLibrary } from './voice/filler'
 import { createSpeechPipeline } from './voice/pipeline'
 import { createTranslator } from './voice/translator'
+import { createUtilityBridge } from './voice/utility-bridge'
 
 const log = createLogger('main')
 
@@ -67,6 +69,8 @@ function start(): void {
   }
 
   installSecurity()
+  // 麥克風（'media'）與螢幕錄製（'display-capture'）直接核准，其他權限一律拒絕。
+  installPermissionHandler()
   // Renderer 用 asset:// 載入 Cubism Core 與模型（只有 vendor／models／assets 三個資料夾讀得到）。
   registerAssetProtocol()
   // 截圖來源的自動核准要在建視窗前登記，否則第一次 getDisplayMedia 會跳到預設選擇器。
@@ -118,6 +122,19 @@ function start(): void {
     fillers: createFillerLibrary({ dir: resolveResourcePath('assets', FILLER_DIR), log })
   })
 
+  // 收音（S4／S5）：Renderer 的音訊經 Main 中繼到 utility process 跑 VAD＋ASR＋Smart Turn，
+  // 一輪講完再把整輪文字交回語音管線。模型路徑用 resolveResourcePath，打包後指向 app 資源目錄。
+  const voice = createUtilityBridge({
+    scriptPath: path.join(__dirname, 'utility.js'),
+    modelsRoot: resolveResourcePath('models'),
+    log,
+    hub,
+    mode: () => hub.mode,
+    onSubmit: (text) => {
+      void speech.sendText(text)
+    }
+  })
+
   registerIpc(hub, config, {
     resolveCapture: (result) => capture.resolve(result),
     resolveApproval: (id, approved) => approval.resolve(id, approved) || speech.resolveApproval(id, approved),
@@ -125,7 +142,11 @@ function start(): void {
     stop: () => speech.stop(),
     reportPlayback: (report) => {
       speech.reportPlayback(report)
-    }
+    },
+    listen: () => voice.start(),
+    pushPcm: (samples) => voice.feed(samples),
+    bargeIn: () => voice.bargeIn(),
+    stopListening: () => voice.stop()
   })
 
   // MCP 綁不上（wg IP 不在、埠被佔）不擋啟動：角色與文字對話照常，只有遠端工具不能用。
@@ -137,6 +158,7 @@ function start(): void {
 
   app.on('before-quit', () => {
     speech.dispose()
+    voice.dispose()
     capture.dispose()
     void mcp.stop()
   })

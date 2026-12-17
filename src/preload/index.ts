@@ -29,6 +29,15 @@ const api: HermesApi = {
   respondApproval: (id, approved) => ipcRenderer.invoke('app:respond-approval', id, approved),
   resolveCapture: (result) => ipcRenderer.invoke('app:capture-result', result),
   reportPlaybackStart: (report) => ipcRenderer.invoke('app:playback-started', report),
+  // 收音（S4）：pcm 是高頻路徑（每秒 10 塊），用 send 不等待；控制類才用 invoke。
+  listen: () => ipcRenderer.invoke('voice:listen'),
+  pushPcm: (samples) => {
+    ipcRenderer.send('voice:pcm', samples)
+  },
+  bargeIn: () => {
+    ipcRenderer.send('voice:barge-in')
+  },
+  stopListening: () => ipcRenderer.invoke('voice:stop'),
   on: subscribe
 }
 

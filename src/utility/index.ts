@@ -6,10 +6,11 @@
  * 所有推論與判斷都在別的模組（`vad.ts`／`asr.ts`／`smart-turn.ts`／`mel.ts`／`pipeline.ts`），
  * 這裡刻意保持薄，因為這一層最難單元測試，能少寫就少寫。
  *
- * 接線方式（Main 端要對應做，見交付報告）：
- *   Main 建 `MessageChannelMain` → port1 交給 `utilityProcess.postMessage(msg, [port1])`、
- *   port2 用 `win.webContents.postMessage(channel, null, [port2])` 給 Renderer。
- *   utility 這一端用 Electron 注入的 `process.parentPort`（**不需要 import electron**）。
+ * 接線方式（Main 端見 `src/main/voice/utility-bridge.ts`）：
+ *   Main 用 `utilityProcess.postMessage(msg)` 送進來的訊息，會在 `process.parentPort` 的
+ *   `'message'` 事件裡以 `event.data` 收到；反向也用 `parentPort.postMessage(msg)`。
+ *   音訊與控制走同一個通道，不另開 MessageChannel（音訊量只有 64 KB/s，中繼成本可忽略，
+ *   且 Main 看得到整條路徑，除錯容易）。
  *
  * 型別說明：`tsconfig.node.json` 的 `types` 只有 `node`，沒有 Electron 的類型擴增，
  * 所以這裡用區域型別描述 `process.parentPort` 的最小表面，而不是 import electron。
@@ -28,10 +29,17 @@ import { loadSmartTurn, SlidingTail, SmartTurnRunner, TurnDetector } from './sma
 import type { TurnEvent } from './smart-turn'
 import { SherpaVadRunner, loadSherpaVad } from './vad'
 
-/** Electron utility process 注入的 `process.parentPort` 最小表面。 */
-interface ParentPortLike {
-  onmessage: ((event: { data: unknown }) => void) | null
-  postMessage(message: unknown, transfer?: unknown[]): void
+/**
+ * Electron 注入的 `process.parentPort` 表面（**Node 風格**，不是網頁的 `onmessage`）。
+ *
+ * 它是 `NodeJS.EventEmitter`：一定要 `.on('message', …)` **加** `.start()`，
+ * 少任何一個都永遠收不到訊息。型別依據 `electron.d.ts` 的 `ParentPort`。
+ */
+interface NodePortLike {
+  on(event: 'message', listener: (event: { data: unknown }) => void): void
+  off(event: 'message', listener: (event: { data: unknown }) => void): void
+  postMessage(message: unknown): void
+  start(): void
   close(): void
 }
 
@@ -81,7 +89,7 @@ async function readSherpaVersion(): Promise<string> {
  * 回傳一個 `dispose`，讓 Main 端（或測試）可以關端口、停 tick。
  */
 export async function startUtility(
-  port: ParentPortLike,
+  port: NodePortLike,
   options: { modelsRoot?: string } = {}
 ): Promise<() => void> {
   const modelsRoot =
@@ -155,7 +163,7 @@ export async function startUtility(
   if (!asrResult.ok) emit({ type: 'error', stage: 'asr', message: asrResult.reason, fatal: false })
   if (!turnResult.ok) emit({ type: 'error', stage: 'turn', message: turnResult.reason, fatal: false })
 
-  port.onmessage = (event) => {
+  const onMessage = (event: { data: unknown }): void => {
     const data = event.data as { type?: unknown; samples?: unknown } | null
     if (!data || typeof data !== 'object') return
     switch (data.type) {
@@ -182,6 +190,9 @@ export async function startUtility(
         return
     }
   }
+  port.on('message', onMessage)
+  // Node 風格的 port 不 start() 就不派發訊息，漏這行會「送了但永遠收不到」。
+  port.start()
 
   const timer = setInterval(() => pipeline.tick(), TICK_INTERVAL_MS)
   // 不要為了 tick 吊住 event loop。
@@ -189,18 +200,17 @@ export async function startUtility(
 
   return () => {
     clearInterval(timer)
-    port.onmessage = null
+    port.off('message', onMessage)
     port.close()
   }
 }
 
 // 只有真的跑在 Electron utility process 裡才自動啓動。
 // vitest／tsc 環境下 `process.parentPort` 不存在，不會產生任何副作用。
-const parentPort = (process as unknown as { parentPort?: ParentPortLike }).parentPort
+const parentPort = (process as unknown as { parentPort?: NodePortLike }).parentPort
 if (parentPort) {
-  const port = parentPort
-  void startUtility(port).catch((err: unknown) => {
-    port.postMessage({
+  void startUtility(parentPort).catch((err: unknown) => {
+    parentPort.postMessage({
       type: 'error',
       stage: 'init',
       message: err instanceof Error ? err.message : String(err),
