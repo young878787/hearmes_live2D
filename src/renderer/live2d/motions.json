@@ -1,0 +1,13 @@
+{
+  "cues": {
+    "idle": { "expression": "neutral", "motion": "Idle" },
+    "focus": { "expression": "neutral", "motion": "Curious" },
+    "thinking": { "expression": "pout", "motion": "Curious" },
+    "happy": { "expression": "happy", "motion": "Happy" },
+    "worried": { "expression": "pout_left", "motion": "Shake" },
+    "teasing": { "expression": "pout_left", "motion": "Nod" },
+    "surprised": { "expression": "surprised", "motion": "Surprised" },
+    "listening": { "expression": "neutral", "motion": "Nod" },
+    "sleepy": { "expression": "sleepy" }
+  }
+}
