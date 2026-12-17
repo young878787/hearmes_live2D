@@ -5,6 +5,7 @@
 
 import { ipcMain } from 'electron'
 import type { AppConfig } from '@shared/env-schema'
+import type { CaptureResult } from '@shared/ipc'
 import { createLogger } from '@shared/log'
 import type { AppMode } from '@shared/types'
 import { CUBISM_CORE_PATH, toAssetUrl, toModelAssetUrl } from './assets'
@@ -17,6 +18,10 @@ export interface IpcServices {
   sendText(text: string): Promise<void>
   /** 中斷目前這輪（S3／S7 實作）。 */
   stop(): Promise<void>
+  /** Renderer 回傳的截圖結果（`local_capture_screen`）。 */
+  resolveCapture?(result: CaptureResult): boolean
+  /** 回答確認氣泡（MCP 工具的確認閘門）；沒注入時退回 Hub 的登記表。 */
+  resolveApproval?(id: string, approved: boolean): boolean
 }
 
 const MODES: AppMode[] = ['full', 'visual', 'voice', 'muted']
@@ -35,6 +40,25 @@ function asText(value: unknown, max: number): string {
 function asNumber(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('必須是有限數字')
   return value
+}
+
+/**
+ * 驗證 Renderer 回來的截圖結果。`png` 走 structured clone，可能是 `ArrayBuffer`、
+ * `SharedArrayBuffer` 或是被序列化成物件的殘骸，所以只認這兩種、其他一律當失敗。
+ */
+function asCaptureResult(value: unknown): CaptureResult {
+  if (typeof value !== 'object' || value === null) throw new Error('截圖結果必須是物件')
+  const record = value as Record<string, unknown>
+  const requestId = asText(record.requestId, 200)
+  const width = asNumber(record.width)
+  const height = asNumber(record.height)
+  const error = typeof record.error === 'string' ? record.error : null
+
+  if (record.png === null) return { requestId, png: null, width, height, error: error ?? '沒有圖片' }
+  if (!(record.png instanceof ArrayBuffer)) {
+    return { requestId, png: null, width, height, error: 'png 不是 ArrayBuffer' }
+  }
+  return { requestId, png: record.png, width, height, error }
 }
 
 export function registerIpc(hub: Hub, config: AppConfig, services: Partial<IpcServices> = {}): void {
@@ -75,8 +99,14 @@ export function registerIpc(hub: Hub, config: AppConfig, services: Partial<IpcSe
   ipcMain.handle('app:respond-approval', (_event, id: unknown, approved: unknown) => {
     const key = asText(id, 200)
     if (typeof approved !== 'boolean') throw new Error('approved 必須是布林值')
-    const known = hub.resolveApproval(key)
+    const known = services.resolveApproval ? services.resolveApproval(key, approved) : hub.resolveApproval(key)
     if (!known) log.warn('確認要求的 id 不存在或已回答過', { id: key })
     return known
+  })
+
+  // Renderer 用 getDisplayMedia 擷到的一幀（見 src/renderer/src/screenshot.ts）。
+  ipcMain.handle('app:capture-result', (_event, result: unknown) => {
+    if (!services.resolveCapture) return false
+    return services.resolveCapture(asCaptureResult(result))
   })
 }

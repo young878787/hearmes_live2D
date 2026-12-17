@@ -27,6 +27,7 @@ const api: HermesApi = {
   drag: (moveX, moveY) => ipcRenderer.invoke('app:drag', moveX, moveY),
   showMenu: () => ipcRenderer.invoke('app:show-menu'),
   respondApproval: (id, approved) => ipcRenderer.invoke('app:respond-approval', id, approved),
+  resolveCapture: (result) => ipcRenderer.invoke('app:capture-result', result),
   on: subscribe
 }
 

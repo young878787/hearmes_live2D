@@ -1,5 +1,5 @@
 /**
- * Main Process 進入點：讀 `.env` → 建透明視窗 → 建托盤 → 註冊 IPC。
+ * Main Process 進入點：讀 `.env` → 建透明視窗 → 建托盤 → 註冊 IPC → 起 Local MCP。
  * 機密只留在這裡；Hermes、翻譯、TTS、MCP 的 HTTP 全部由 Main 發出。
  */
 
@@ -11,6 +11,10 @@ import { registerAssetProtocol, registerAssetScheme } from './assets'
 import { loadConfig } from './env'
 import { Hub } from './hub'
 import { registerIpc } from './ipc'
+import { createApprovalGate } from './mcp/approval'
+import { createElectronAdapters } from './mcp/adapters'
+import { createCaptureBridge, enableDisplayMediaAutoGrant } from './mcp/capture'
+import { createLocalMcpServer } from './mcp/server'
 import { installSecurity } from './security'
 import { createTray } from './tray'
 import { createMainWindow } from './window'
@@ -23,24 +27,73 @@ function fail(message: string): void {
   app.exit(1)
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 function start(): void {
   let config: AppConfig
   try {
     config = loadConfig()
   } catch (error) {
-    fail(error instanceof Error ? error.message : String(error))
+    fail(errorMessage(error))
     return
   }
 
   installSecurity()
   // Renderer 用 asset:// 載入 Cubism Core 與模型（只有 vendor／models／assets 三個資料夾讀得到）。
   registerAssetProtocol()
+  // 截圖來源的自動核准要在建視窗前登記，否則第一次 getDisplayMedia 會跳到預設選擇器。
+  enableDisplayMediaAutoGrant()
+
   const hub = new Hub()
+  // `local_capture_screen` 的往返：Main 發請求、Renderer 用 getDisplayMedia 回傳（見 mcp/capture.ts）。
+  const capture = createCaptureBridge({
+    send: (request) => hub.send('app:capture', request),
+    logger: log
+  })
+
   const win = createMainWindow(hub)
   hub.attach(win)
   createTray(hub, win)
-  // S3 之後會注入真正的 Hermes 服務；現在只有模式、穿透、拖曳、確認可用。
-  registerIpc(hub, config)
+
+  const approval = createApprovalGate({
+    dispatch: (prompt) => {
+      hub.trackApproval(prompt.id)
+      hub.send('app:approval', {
+        id: prompt.id,
+        source: 'mcp',
+        title: prompt.title,
+        detail: prompt.detail
+      })
+    }
+  })
+  const mcp = createLocalMcpServer({
+    mcp: config.mcp,
+    local: config.local,
+    adapters: createElectronAdapters(() => capture.requestPng()),
+    approval,
+    logger: log,
+    onStatus: (status) => hub.send('app:mcp', status)
+  })
+
+  // S3 之後會注入真正的 Hermes 服務；現在只有模式、穿透、拖曳、確認、截圖可用。
+  registerIpc(hub, config, {
+    resolveCapture: (result) => capture.resolve(result),
+    resolveApproval: (id, approved) => approval.resolve(id, approved)
+  })
+
+  // MCP 綁不上（wg IP 不在、埠被佔）不擋啟動：角色與文字對話照常，只有遠端工具不能用。
+  void mcp.start().catch((error: unknown) => {
+    const message = errorMessage(error)
+    log.error('Local MCP 啟動失敗', { message })
+    hub.send('app:error', { message: `Local MCP 啟動失敗：${message}` })
+  })
+
+  app.on('before-quit', () => {
+    capture.dispose()
+    void mcp.stop()
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

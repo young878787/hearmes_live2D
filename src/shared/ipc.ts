@@ -47,6 +47,25 @@ export interface Live2dAssets {
   modelUrl: string
 }
 
+/**
+ * Main 請 Renderer 截圖（`local_capture_screen`）。
+ * Electron 45 的 `desktopCapturer` 只剩 `getSources()`，Main 沒有直接截圖的 API；
+ * 官方做法是讓網頁用 `navigator.mediaDevices.getDisplayMedia()` 擷取，所以這是一個往返請求。
+ * 來源已由 Main 的 `setDisplayMediaRequestHandler` 自動核准，畫面上不會再跳選擇器。
+ */
+export interface CaptureRequest {
+  requestId: string
+}
+
+/** Renderer 回傳的截圖結果。失敗時 `png` 是 null、`error` 有原因。 */
+export interface CaptureResult {
+  requestId: string
+  png: ArrayBuffer | null
+  width: number
+  height: number
+  error: string | null
+}
+
 /** Main → Renderer 的事件。 */
 export interface RendererEventMap {
   'app:state': RunState
@@ -61,6 +80,7 @@ export interface RendererEventMap {
   'chat:sentence': SentencePayload
   'chat:card': VisualCard
   'chat:clear': { epoch: number }
+  'app:capture': CaptureRequest
 }
 
 export type RendererEventName = keyof RendererEventMap
@@ -84,5 +104,7 @@ export interface HermesApi {
   showMenu(): Promise<void>
   /** 回答確認氣泡。 */
   respondApproval(id: string, approved: boolean): Promise<void>
+  /** 回答 {@link CaptureRequest}：把 `getDisplayMedia` 擷到的一幀送回 Main。 */
+  resolveCapture(result: CaptureResult): Promise<void>
   on<K extends RendererEventName>(event: K, callback: (payload: RendererEventMap[K]) => void): Unsubscribe
 }

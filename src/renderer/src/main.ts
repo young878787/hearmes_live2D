@@ -15,6 +15,7 @@ import { MODE_LABELS } from '@shared/constants'
 import type { AppMode, CueId, RunState } from '@shared/types'
 import { createLive2dStage } from '../live2d/stage'
 import { MAX_SCALE, MIN_SCALE } from '../live2d/types'
+import { installScreenCapture } from './screenshot'
 import './styles.css'
 
 const STATE_LABELS: Record<RunState, string> = {
@@ -42,6 +43,9 @@ const cards = element<HTMLDivElement>('cards')
 const status = element<HTMLDivElement>('status')
 
 const stage = createLive2dStage()
+
+// `local_capture_screen`：Main 沒有截圖 API，由這邊用 getDisplayMedia 擷取一幀回傳。
+installScreenCapture()
 
 let mode: AppMode = 'full'
 let runState: RunState = 'idle'
