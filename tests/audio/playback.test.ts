@@ -421,6 +421,22 @@ describe('BubbleTyper', () => {
 // ── 播放佇列 ──────────────────────────────────────────────────────────
 
 describe('createSpeechPlayer', () => {
+  it('busy：從排進佇列（含解碼中）到最後一句播完都是 true', async () => {
+    const fake = fakeHost()
+    const player = createSpeechPlayer({ host: fake.host })
+    expect(player.busy).toBe(false)
+
+    player.enqueue(item())
+    // 剛排進去還在解碼：playing 是 false、佇列也空了，但還不能當作播完。
+    expect(player.busy).toBe(true)
+    await settle(fake)
+    expect(player.busy).toBe(true)
+
+    player.clear(2)
+    await settle(fake)
+    expect(player.busy).toBe(false)
+  })
+
   it('依抵達順序一個一個播，絕不同時響兩句', async () => {
     const fake = fakeHost()
     const player = createSpeechPlayer({ host: fake.host })

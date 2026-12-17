@@ -68,6 +68,7 @@ flowchart TD
 - **每一輪的 seq 都從 0 起算**，所以換 epoch 時起算點直接歸零，不必等第一句抵達才決定。
 - 失敗的句子也算「到齊」（送一筆 `wav: null`），佇列不會因為某句失敗而永久卡住。
 - 播放順序只由 Main 保證；Renderer 只照抵達順序播、不疊聲。
+- Renderer 收到 `idle` cue 時若播放器還 `busy`（解碼、播放或排隊中），等 `onIdle` 才套用。
 - 打斷（`interrupt`）同時把 run 狀態設回 `idle`：舊串流的終止事件不會再被處理。
 - 打斷後舊 epoch 的封包**一律丟棄、不補播**（紅線 6）；Renderer 收到 `chat:clear` 就停止播放並把嘴閉起來。
 - 過場音：run 進行中且**尚未送出任何句子**時，每 `FILLER_IDLE_MS`（800）播一條 `assets/fillers/*.wav`；送出句子後就停。檔案不存在時靜默跳過（不進版控，要先跑 `npm run gen:fillers`）。
@@ -109,4 +110,5 @@ flowchart TD
   （那靠 `getUserMedia` 的 AEC3）；殘留迴授造成的誤觸發要在 R8 人工驗收時量。
 - 權限：`installPermissionHandler()` 只核准 `media` 與 `display-capture`，其他權限一律拒絕。
 - 缺模型不炸：utility 載不到 VAD／ASR／Smart Turn 時發 `error`（`fatal: false`），Main 轉成 `app:error`，其他階段照常降級運行。
-- **尚未接線**：`app:asr` 只顯示在狀態列，沒有獨立字幕層。
+- `app:asr` 顯示在底部輸入框（`renderer/src/panel.ts`），邊講邊出字；使用者打到一半的字不會被蓋掉。
+- 輸入框按 Enter 走 `app:send-text`（中文輸入法選字中的 Enter 不送）；停止按鈕走 `app:stop`，回應中或語音播放中才顯示。

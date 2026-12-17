@@ -396,6 +396,8 @@ export interface SpeechPlayer {
   clear(epoch: number): void
   /** 是否正在出聲。 */
   readonly playing: boolean
+  /** 還有事沒做完：正在解碼、正在出聲，或佇列裡還有句子。 */
+  readonly busy: boolean
   /** 排隊中（還沒開始出聲）的句數；正在解碼的那一句已經離開佇列。 */
   readonly queued: number
   /** 停聲、拆圖、關 AudioContext。之後所有方法都是空操作。 */
@@ -580,6 +582,10 @@ export function createSpeechPlayer(options: SpeechPlayerOptions = {}): SpeechPla
       stopTick()
       emitMouth(follower.reset())
       options.onIdle?.()
+    },
+
+    get busy(): boolean {
+      return starting || current !== null || queue.length > 0
     },
 
     get playing(): boolean {

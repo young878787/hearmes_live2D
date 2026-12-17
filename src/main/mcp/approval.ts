@@ -7,6 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { APPROVAL_TIMEOUT_MS } from '@shared/constants'
 import type { ApprovalRequest } from '@shared/ipc'
 
 /** 確認請求：沿用 shared 的 UI 契約（id、title、detail），補一個逾時毫秒。 */
@@ -20,8 +21,8 @@ export type ApprovalDispatcher = (prompt: ApprovalPrompt) => void
 
 export type TimerHandle = ReturnType<typeof setTimeout>
 
-/** 預設逾時：30 秒沒回答就當拒絕（工具逾時不拖住 MCP 連線）。 */
-export const DEFAULT_APPROVAL_TIMEOUT_MS = 30_000
+/** 預設逾時：沒回答就當拒絕；和確認氣泡在畫面上停留的時間相同。 */
+export const DEFAULT_APPROVAL_TIMEOUT_MS = APPROVAL_TIMEOUT_MS
 
 export interface ApprovalGateOptions {
   dispatch: ApprovalDispatcher

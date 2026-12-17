@@ -35,6 +35,8 @@ export function createMainWindow(hub: Hub): BrowserWindow {
     skipTaskbar: true,
     backgroundColor: '#00000000',
     show: false,
+    // 視窗沒有焦點時，第一下點擊就要能點到輸入框與按鈕。
+    acceptFirstMouse: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       contextIsolation: true,

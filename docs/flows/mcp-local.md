@@ -22,7 +22,7 @@ flowchart TD
     Handle --> Guard{"守門：checkAppAllowlist／resolveWithin"}
     Guard -- "拒絕" --> IsError["⚠️ isError 結果，連線不斷"]
     Guard -- "通過" --> Confirm{"是 local_capture_screen？"}
-    Confirm -- "是" --> Gate["approval.confirm：DEFAULT_APPROVAL_TIMEOUT_MS（30000）"]
+    Confirm -- "是" --> Gate["approval.confirm：DEFAULT_APPROVAL_TIMEOUT_MS（120000）"]
     Gate -- "拒絕或逾時" --> IsError
     Gate -- "同意" --> Adapters["adapters：electron 副作用"]
     Confirm -- "否" --> Adapters
@@ -31,6 +31,7 @@ flowchart TD
 
 - 驗證順序是**先 auth 再路由**：沒通過 Bearer／IP 的請求連路徑都不看，減少探測面。
 - 只有 `local_capture_screen` 需要確認（`tools.ts` 的 `approval.confirm`）；其餘工具靠 allowlist 與 path 守門。
+- 確認氣泡在 `renderer/src/approval.ts`，停留時間和 Main 的逾時同為 `APPROVAL_TIMEOUT_MS`（2 分鐘）；遠端範本的工具呼叫 `timeout` 要比它長（150 秒）。
 - 任何 adapter 拋錯都包成 `isError` 結果回遠端，**不讓 MCP 連線掛掉**（`tools.ts` 的 handler 外層 try/catch）。
 - POST body 上限 `MAX_BODY_BYTES`（1 MiB）；超過回 413。
 - 只接受 `MCP_ENDPOINT_PATH`（`/mcp`），其他路徑一律 404。

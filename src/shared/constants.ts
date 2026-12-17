@@ -23,6 +23,9 @@ export const FILLER_IDLE_MS = 800
 /** VAD 偵測到持續人聲多久就觸發 Barge-in（毫秒，S7）。 */
 export const BARGE_IN_SPEECH_MS = 200
 
+/** 確認氣泡沒人回答多久就當拒絕（毫秒，使用者 2026-12-17 決定 2 分鐘）。 */
+export const APPROVAL_TIMEOUT_MS = 2 * 60 * 1000
+
 /** 閒置多久後重新預熱連線（毫秒，§1.7 手段 4）。 */
 export const PREWARM_IDLE_MS = 5 * 60 * 1000
 

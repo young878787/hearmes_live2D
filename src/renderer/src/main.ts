@@ -8,9 +8,11 @@
  * - **摸頭**：按在包圍盒上方摸頭區 → 切 `happy` cue；
  * - **右鍵選單**：請 Main 彈出原生選單（模式切換、顯示／隱藏、結束）。
  *
+ * 輸入框與停止按鈕在 [`panel.ts`](./panel.ts)，確認氣泡在 [`approval.ts`](./approval.ts)。
+ *
  * S4／S5 再接管的部分：
  * - **收音**：`getUserMedia` → AudioWorklet 切塊 → IPC → Main → utility process（VAD＋ASR＋Smart Turn）；
- * - **邊講邊出字**：`app:asr` 的整輪文字顯示在狀態列，講完（`final`）也留著看。
+ * - **邊講邊出字**：`app:asr` 的整輪文字顯示在輸入框，講完（`final`）也留著看。
  *
  * S6b 再接管的部分（計畫 §1.4、§1.7）：
  * - **語音播放**：`chat:sentence` 的 wav 進播放佇列（絕不疊聲）、`chat:filler` 只出聲、
@@ -21,13 +23,15 @@
  */
 
 import { MODE_LABELS } from '@shared/constants'
-import type { PlaybackStartReport } from '@shared/ipc'
+import type { McpStatus, PlaybackStartReport } from '@shared/ipc'
 import type { AppMode, CueId, RunState } from '@shared/types'
 import { readPcmChunk } from '@shared/utility-protocol'
 import { createAudioCapture } from '../audio/capture'
 import { BubbleTyper, createSpeechPlayer, type PlaybackStartInfo } from '../audio/playback'
 import { createLive2dStage } from '../live2d/stage'
 import { MAX_SCALE, MIN_SCALE } from '../live2d/types'
+import { installApprovalBubbles } from './approval'
+import { installInputPanel } from './panel'
 import { installScreenCapture } from './screenshot'
 import './styles.css'
 
@@ -64,12 +68,14 @@ let mode: AppMode = 'full'
 let runState: RunState = 'idle'
 let scale = 1
 
-/** 目前這輪的辨識文字（S4）；空的時候狀態列不顯示這一段。 */
-let transcript = ''
+let mcp: McpStatus['status'] = 'up'
+
+const panel = installInputPanel({ onError: showError })
+installApprovalBubbles()
 
 function renderStatus(): void {
   const base = `${MODE_LABELS[mode]}｜${STATE_LABELS[runState]}`
-  status.textContent = transcript.length > 0 ? `${base}｜${transcript}` : base
+  status.textContent = mcp === 'up' ? base : `${base}｜MCP 未連線`
   status.hidden = false
 }
 
@@ -81,7 +87,12 @@ function showError(message: string): void {
 function showBubble(text: string): void {
   bubble.textContent = text
   bubble.hidden = text.length === 0
+  // 長回覆超過高度上限時，永遠看得到最新的字。
+  bubble.scrollTop = bubble.scrollHeight
 }
+
+/** 沒有語音管線時，這一輪已經串到的文字；`chat:clear` 歸零。 */
+let streamed = ''
 
 // ── 語音播放＋嘴型＋泡泡同步（S6b）────────────────────────────────────
 
@@ -116,12 +127,17 @@ function reportPlaybackStart(info: PlaybackStartInfo): void {
 
 const player = createSpeechPlayer({
   onPlayStart(info) {
+    updateStopButton()
     // 過場音（text 為 null）只出聲：不顯示泡泡，也不算 §1.7 的首音（過場音另外記錄）。
     if (info.text !== null) {
       reportPlaybackStart(info)
       // 僅語音模式：照樣出聲，但完全不出泡泡。
       if (mode !== 'voice') typer.start(info.text, info.durationMs)
     }
+  },
+  onIdle() {
+    if (idlePending) applyCue('idle')
+    updateStopButton()
   },
   // 嘴型：播放中的 RMS（已平滑、已夾限 0～1）直接餵給模型參數。
   onMouth: (shape) => stage.setMouth(shape.open, shape.form),
@@ -131,9 +147,26 @@ const player = createSpeechPlayer({
   }
 })
 
+/** Main 送了 `idle`，但語音還沒播完：等播完再套，免得把情緒表情蓋掉。 */
+let idlePending = false
+
+function applyCue(cue: CueId): void {
+  idlePending = false
+  stageHost.dataset.cue = cue
+  stage.setCue(cue)
+}
+
+/** 回應中或語音還在播，都要能按停止。 */
+function updateStopButton(): void {
+  panel.setBusy(runState === 'running' || runState === 'stopping' || player.busy)
+}
+
 /** 模式切換。僅語音模式要連泡泡一起關掉（計畫 §1.4）。 */
 function applyMode(next: AppMode): void {
+  const wasMuted = mode === 'muted'
   mode = next
+  if (next === 'muted') applyCue('sleepy')
+  else if (wasMuted) applyCue('idle')
   stageHost.dataset.mode = next
   // 靜音待機：不出聲（嘴巴歸零），但模型動畫照跑。
   stage.setEnabled(next !== 'muted')
@@ -150,18 +183,30 @@ window.hermes.on('app:state', (next) => {
   runState = next
   stageHost.dataset.state = next
   renderStatus()
+  updateStopButton()
 })
 
 window.hermes.on('app:cue', (cue: CueId) => {
-  stageHost.dataset.cue = cue
-  stage.setCue(cue)
+  // 靜音待機保持睡著。
+  if (cue === 'idle' && mode === 'muted') return
+  if (cue === 'idle' && player.busy) {
+    idlePending = true
+    return
+  }
+  applyCue(cue)
+})
+
+window.hermes.on('app:mcp', (payload) => {
+  mcp = payload.status
+  renderStatus()
 })
 
 window.hermes.on('chat:delta', (payload) => {
   // 沒有語音管線（僅角色模式、或沒設 TRANSLATE_*）時 Main 直接串中文過來：收到就顯示。
   if (mode === 'voice') return
   typer.stop()
-  showBubble(payload.text)
+  streamed += payload.text
+  showBubble(streamed)
 })
 
 window.hermes.on('chat:sentence', (payload) => {
@@ -201,6 +246,7 @@ window.hermes.on('chat:filler', (payload) => {
 window.hermes.on('chat:clear', (payload) => {
   // 打斷（Barge-in）：停打字、清空泡泡、停聲、清佇列、嘴巴歸零，舊 epoch 之後一律丟棄。
   epoch = payload.epoch
+  streamed = ''
   typer.stop()
   showBubble('')
   player.clear(payload.epoch)
@@ -211,9 +257,8 @@ window.hermes.on('app:error', (payload) => {
 })
 
 window.hermes.on('app:asr', (payload) => {
-  // 邊講邊出字（R5）：整輪目前已知的文字顯示在狀態列，講完（final）也留著看。
-  transcript = payload.text
-  renderStatus()
+  // 邊講邊出字（R5）：整輪目前已知的文字顯示在輸入框，講完（final）也留著看。
+  panel.showTranscript(payload.text, payload.final)
 })
 
 window.hermes.on('chat:card', (card) => {
@@ -308,7 +353,7 @@ stageHost.addEventListener('pointerdown', (event) => {
 
   if (target === 'head') {
     // 摸頭反應：切開心的 cue（表情＋動作由 motions.json 決定）。
-    stage.setCue('happy')
+    applyCue('happy')
     return
   }
 
