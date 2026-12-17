@@ -21,6 +21,29 @@ export interface SentencePayload {
   reason?: string
 }
 
+/**
+ * 過場音（§1.4）：800ms 沒有語音時播的預合成日文短句。
+ * Main 從 `assets/fillers/` 讀成位元組再送過來（Renderer 不打網路、也列不了資料夾），
+ * 只有聲音、沒有泡泡，走和 {@link SentencePayload} 同一條播放佇列，所以不會和正式回覆疊在一起。
+ */
+export interface FillerPayload {
+  wav: ArrayBuffer
+  durationMs: number
+}
+
+/**
+ * Renderer 回報「實際上聲」，讓 Main 補上 §1.7 的最後一段時間戳（e）。
+ * Main 和 Renderer 在同一台機器上，`Date.now()` 可以直接相減。
+ */
+export interface PlaybackStartReport {
+  epoch: number
+  seq: number
+  /** 開始播放的 wall clock（`Date.now()`）；Main 換算成 `playedMs`。 */
+  startedAtMs: number
+  /** 從收到 wav 到開始播放的耗時（解碼＋排隊），只在 log 用。 */
+  queueMs: number
+}
+
 /** 需要使用者確認的動作（MCP 工具、Hermes approval）。 */
 export interface ApprovalRequest {
   id: string
@@ -78,6 +101,7 @@ export interface RendererEventMap {
   'app:mcp': McpStatus
   'chat:delta': { epoch: number; seq: number; text: string }
   'chat:sentence': SentencePayload
+  'chat:filler': FillerPayload
   'chat:card': VisualCard
   'chat:clear': { epoch: number }
   'app:capture': CaptureRequest
@@ -106,5 +130,7 @@ export interface HermesApi {
   respondApproval(id: string, approved: boolean): Promise<void>
   /** 回答 {@link CaptureRequest}：把 `getDisplayMedia` 擷到的一幀送回 Main。 */
   resolveCapture(result: CaptureResult): Promise<void>
+  /** 回報開始播放（§1.7 的 `playedMs`）；只有第一句有意義，Main 會自己忽略重複回報。 */
+  reportPlaybackStart(report: PlaybackStartReport): Promise<void>
   on<K extends RendererEventName>(event: K, callback: (payload: RendererEventMap[K]) => void): Unsubscribe
 }

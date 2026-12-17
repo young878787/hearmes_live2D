@@ -28,6 +28,7 @@ const api: HermesApi = {
   showMenu: () => ipcRenderer.invoke('app:show-menu'),
   respondApproval: (id, approved) => ipcRenderer.invoke('app:respond-approval', id, approved),
   resolveCapture: (result) => ipcRenderer.invoke('app:capture-result', result),
+  reportPlaybackStart: (report) => ipcRenderer.invoke('app:playback-started', report),
   on: subscribe
 }
 

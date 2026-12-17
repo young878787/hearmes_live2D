@@ -4,10 +4,11 @@
  */
 
 import { app, BrowserWindow, dialog } from 'electron'
+import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import type { AppConfig } from '@shared/env-schema'
 import { createLogger } from '@shared/log'
-import { registerAssetProtocol, registerAssetScheme } from './assets'
+import { registerAssetProtocol, registerAssetScheme, resolveResourcePath } from './assets'
 import { loadConfig } from './env'
 import { Hub } from './hub'
 import { registerIpc } from './ipc'
@@ -18,8 +19,16 @@ import { createLocalMcpServer } from './mcp/server'
 import { installSecurity } from './security'
 import { createTray } from './tray'
 import { createMainWindow } from './window'
+import { createRunsClient } from './hermes/client'
+import { createTtsClient } from './tts/client'
+import { FILLER_DIR, createFillerLibrary } from './voice/filler'
+import { createSpeechPipeline } from './voice/pipeline'
+import { createTranslator } from './voice/translator'
 
 const log = createLogger('main')
+
+/** 翻譯提示詞（相對資產根目錄）。缺檔時語音軌停用，不擋啟動。 */
+const TRANSLATE_PROMPT_PATH = ['prompts', 'zh-to-ja-voice.md']
 
 function fail(message: string): void {
   log.error(message)
@@ -29,6 +38,23 @@ function fail(message: string): void {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * 讀翻譯提示詞。缺檔不算致命錯誤：回 `null`，語音軌自動停用（只顯示中文泡泡），
+ * 這樣第一次 clone repo 還沒跑 `gen:fillers`、或提示詞沒一起打包時角色仍然可用。
+ */
+function loadTranslatePrompt(): string | null {
+  try {
+    const text = readFileSync(resolveResourcePath(...TRANSLATE_PROMPT_PATH), 'utf8')
+    return text.trim().length > 0 ? text : null
+  } catch (error) {
+    log.warn('讀不到翻譯提示詞，語音軌停用', {
+      path: TRANSLATE_PROMPT_PATH.join('/'),
+      message: errorMessage(error)
+    })
+    return null
+  }
 }
 
 function start(): void {
@@ -77,10 +103,29 @@ function start(): void {
     onStatus: (status) => hub.send('app:mcp', status)
   })
 
-  // S3 之後會注入真正的 Hermes 服務；現在只有模式、穿透、拖曳、確認、截圖可用。
+  // 語音管線（計畫 §1.4）：Hermes 中文串流 → 斷句 → 翻譯 → TTS → 播放佇列 → Renderer。
+  const hermes = createRunsClient(config.hermes)
+  const prompt = loadTranslatePrompt()
+  const tts = createTtsClient(config.tts)
+  const speech = createSpeechPipeline({
+    hermes,
+    // 翻譯設定與提示詞都齊了才跑語音軌；少一個就退回「只顯示中文泡泡」。
+    translate: config.translate !== null && prompt !== null ? createTranslator(config.translate, { systemPrompt: prompt }) : null,
+    tts,
+    mode: () => hub.mode,
+    sink: hub,
+    log,
+    fillers: createFillerLibrary({ dir: resolveResourcePath('assets', FILLER_DIR), log })
+  })
+
   registerIpc(hub, config, {
     resolveCapture: (result) => capture.resolve(result),
-    resolveApproval: (id, approved) => approval.resolve(id, approved)
+    resolveApproval: (id, approved) => approval.resolve(id, approved) || speech.resolveApproval(id, approved),
+    sendText: (text) => speech.sendText(text),
+    stop: () => speech.stop(),
+    reportPlayback: (report) => {
+      speech.reportPlayback(report)
+    }
   })
 
   // MCP 綁不上（wg IP 不在、埠被佔）不擋啟動：角色與文字對話照常，只有遠端工具不能用。
@@ -91,6 +136,7 @@ function start(): void {
   })
 
   app.on('before-quit', () => {
+    speech.dispose()
     capture.dispose()
     void mcp.stop()
   })

@@ -5,7 +5,7 @@
 
 import { ipcMain } from 'electron'
 import type { AppConfig } from '@shared/env-schema'
-import type { CaptureResult } from '@shared/ipc'
+import type { CaptureResult, PlaybackStartReport } from '@shared/ipc'
 import { createLogger } from '@shared/log'
 import type { AppMode } from '@shared/types'
 import { CUBISM_CORE_PATH, toAssetUrl, toModelAssetUrl } from './assets'
@@ -14,14 +14,16 @@ import type { Hub } from './hub'
 const log = createLogger('ipc')
 
 export interface IpcServices {
-  /** 送出文字訊息給 Hermes（S3 實作）。 */
+  /** 送出文字訊息給 Hermes。 */
   sendText(text: string): Promise<void>
-  /** 中斷目前這輪（S3／S7 實作）。 */
+  /** 中斷目前這輪。 */
   stop(): Promise<void>
   /** Renderer 回傳的截圖結果（`local_capture_screen`）。 */
   resolveCapture?(result: CaptureResult): boolean
   /** 回答確認氣泡（MCP 工具的確認閘門）；沒注入時退回 Hub 的登記表。 */
   resolveApproval?(id: string, approved: boolean): boolean
+  /** Renderer 回報某一句開始播放（§1.7 量首音延遲用）。 */
+  reportPlayback?(report: PlaybackStartReport): void
 }
 
 const MODES: AppMode[] = ['full', 'visual', 'voice', 'muted']
@@ -59,6 +61,19 @@ function asCaptureResult(value: unknown): CaptureResult {
     return { requestId, png: null, width, height, error: 'png 不是 ArrayBuffer' }
   }
   return { requestId, png: record.png, width, height, error }
+}
+
+/** 驗證 Renderer 回報的「開始播放」（數值只當 log 用，不合法就退回 0，不擋Renderer）。 */
+function asPlaybackStartReport(value: unknown): PlaybackStartReport {
+  if (typeof value !== 'object' || value === null) return { epoch: 0, seq: 0, startedAtMs: 0, queueMs: 0 }
+  const record = value as Record<string, unknown>
+  const number = (key: string): number => (typeof record[key] === 'number' ? (record[key] as number) : 0)
+  return {
+    epoch: number('epoch'),
+    seq: number('seq'),
+    startedAtMs: number('startedAtMs'),
+    queueMs: number('queueMs')
+  }
 }
 
 export function registerIpc(hub: Hub, config: AppConfig, services: Partial<IpcServices> = {}): void {
@@ -108,5 +123,11 @@ export function registerIpc(hub: Hub, config: AppConfig, services: Partial<IpcSe
   ipcMain.handle('app:capture-result', (_event, result: unknown) => {
     if (!services.resolveCapture) return false
     return services.resolveCapture(asCaptureResult(result))
+  })
+
+  // 開始播放的回報只用於記 log 與量首音延遲（§1.7），不影響播放本身。
+  ipcMain.handle('app:playback-started', (_event, report: unknown) => {
+    if (!services.reportPlayback) return
+    services.reportPlayback(asPlaybackStartReport(report))
   })
 }

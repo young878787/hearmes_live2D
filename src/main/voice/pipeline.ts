@@ -1,0 +1,492 @@
+/**
+ * 語音管線（計畫 §1.4、§1.7）：
+ *
+ * ```text
+ * Hermes message.delta（中文口語軌）
+ *   → 雙軌切分（卡片進 Renderer）
+ *   → 中文斷句器 → 句子 seq=n
+ *   → 前處理 → 翻譯（中→日＋標籤）→ 標籤校正
+ *   → irodori-tts 合成 → 播放佇列（依 seq 排序）
+ *   → chat:sentence 送 Renderer（泡泡打字＋嘴型由它負責）
+ * ```
+ *
+ * 失敗退回（§1.4）：翻譯或 TTS 失敗、逾時時這句**不出聲**，但送一筆 `wav: null` 的
+ * `chat:sentence`，泡泡照樣顯示，然後跳下一句。佇列因此不會被失敗的句子卡住。
+ *
+ * 這個檔案只做「管線」：所有副作用都從注入的 `sink`（Hub）與 client 出去，
+ * 不直接 import electron，所以可以離線單元測試。
+ */
+
+import { FIRST_AUDIO_BUDGET_MS, FILLER_IDLE_MS } from '@shared/constants'
+import type { PlaybackStartReport, RendererEventMap, RendererEventName, SentencePayload } from '@shared/ipc'
+import type { Logger } from '@shared/log'
+import type { AppMode, LatencyStamps, RunState } from '@shared/types'
+import { EpochGate } from '../epoch'
+import { emotionToCue } from '../hermes/emotion'
+import { splitDualTrack } from '../hermes/dual-track'
+import { HermesError, type RunsClient } from '../hermes/client'
+import type { RunTerminalEvent, RunsEvent } from '../hermes/events'
+import type { TtsClient } from '../tts/client'
+import type { Translator } from './translator'
+import { preprocessZh } from './preprocess'
+import { createSegmenter, type Segment, type Segmenter } from './segment'
+import type { FillerLibrary } from './filler'
+import { createPlaybackQueue, type PlaybackQueue } from './queue'
+
+/** Hub 需要實作的兩件事；這樣 voice 目錄不必 import electron。 */
+export interface SpeechSink {
+  send<K extends RendererEventName>(event: K, payload: RendererEventMap[K]): void
+  setRunState(state: RunState): void
+}
+
+export interface SpeechPipelineOptions {
+  hermes: RunsClient
+  /** `null` ＝ 沒設 `TRANSLATE_*`：語音軌停用，中文直接進泡泡。 */
+  translate: Translator | null
+  /** `null` ＝ TTS 不可用（等同語音軌停用）。 */
+  tts: TtsClient | null
+  /** 目前的顯示模式；決定要不要跑語音管線、要不要播過場音。 */
+  mode: () => AppMode
+  sink: SpeechSink
+  log: Logger
+  /** 過場音；不給就沒有過場音。 */
+  fillers?: FillerLibrary
+  /** 注入時鐘（測試用）。 */
+  now?: () => number
+}
+
+export interface SpeechPipeline {
+  /** 送出一輪文字，並把事件串流接到 Renderer。回傳時該輪已結束（或失敗）。 */
+  sendText(text: string): Promise<void>
+  /** 使用者按停止：進 `stopping`、請遠端停，等 `run.cancelled` 收尾。 */
+  stop(): Promise<void>
+  /** Barge-in（§2.2）：epoch+1、清播放、abort TTS、請遠端停、切 `listening`。 */
+  interrupt(): void
+  /** Renderer 回報開始播放（§1.7 的 `playedMs`）。 */
+  reportPlayback(report: PlaybackStartReport): void
+  /** 回答 Hermes 的 `approval.request`；回傳 false 表示這筆已經處理過或不存在。 */
+  resolveApproval(id: string, approved: boolean): boolean
+  /** 關掉計時器與在途請求。 */
+  dispose(): void
+}
+
+/** 一輪進行中的狀態。 */
+interface ActiveRun {
+  epoch: number
+  /** 這輪開始的 wall clock；§1.7 的所有時間戳都是相對這個值的偏移。 */
+  startedAt: number
+  segmenter: Segmenter
+  /** 下一句的 seq。 */
+  seq: number
+  /** 雙軌切分還沒處理完的尾巴。 */
+  pending: string
+  /** 已翻譯的前文（翻譯時帶進 user 訊息）。 */
+  history: Array<{ zh: string; ja: string }>
+  /** §1.7 時間戳，key 是 seq。 */
+  stamps: Map<number, LatencyStamps>
+  /** Hermes 首字抵達的偏移（毫秒）；還沒收到時是 null。 */
+  firstDeltaMs: number | null
+  /** 過場音計時器。 */
+  fillerTimer: ReturnType<typeof setTimeout> | null
+  /** 這輪是否已經送過句子（送過就不再有過場音）。 */
+  spoke: boolean
+  controller: AbortController
+  /** 這輪目前的 run id（`stop()` 要用）。 */
+  runId: string | null
+}
+
+/** 待回答的 Hermes 核准要求。 */
+interface PendingApproval {
+  runId: string
+  requestId: string
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * 把事件定成確切型別。`RunsEvent` 裡有一個 `OtherRunsEvent`（`type: string`）當未知事件的
+ * 逃生門，switch 因此無法定型；`case` 已經比過 `type`，這個函式只是說服型別系統，
+ * 執行期什麼都不做。
+ */
+function known<T extends RunsEvent['type']>(event: RunsEvent): Extract<RunsEvent, { type: T }> {
+  return event as Extract<RunsEvent, { type: T }>
+}
+
+/** 只有 `full`（語音＋角色）與 `voice`（僅語音）需要出聲。 */
+function wantsVoice(mode: AppMode): boolean {
+  return mode === 'full' || mode === 'voice'
+}
+
+export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipeline {
+  const { hermes, translate, tts, mode, sink, log } = options
+  const now = options.now ?? (() => Date.now())
+
+  const gate = new EpochGate()
+  const queue: PlaybackQueue = createPlaybackQueue()
+  const fillers = options.fillers
+  const approvals = new Map<string, PendingApproval>()
+
+  /** 最近一輪；`stop()`／`reportPlayback()` 要在 run 結束後還查得到時間戳。 */
+  let current: ActiveRun | null = null
+
+  function voiceEnabled(): boolean {
+    return translate !== null && tts !== null && wantsVoice(mode())
+  }
+
+  // ── 過場音 ───────────────────────────────────────────────
+
+  function clearFillerTimer(active: ActiveRun): void {
+    if (active.fillerTimer !== null) {
+      clearTimeout(active.fillerTimer)
+      active.fillerTimer = null
+    }
+  }
+
+  function armFillerTimer(active: ActiveRun): void {
+    if (fillers === undefined || active.spoke) return
+    clearFillerTimer(active)
+    active.fillerTimer = setTimeout(() => {
+      void playFiller(active)
+    }, FILLER_IDLE_MS)
+    // 不要為了過場音吊住 event loop。
+    active.fillerTimer.unref?.()
+  }
+
+  async function playFiller(active: ActiveRun): Promise<void> {
+    if (!gate.isCurrent(active.epoch) || active.spoke) return
+    // 只有要出聲的模式才播；而且過場音要等檔案讀完（第一次用到時才讀）。
+    if (!wantsVoice(mode()) || !voiceEnabled()) return
+    try {
+      await fillers?.load()
+      if (!gate.isCurrent(active.epoch) || active.spoke) return
+      const track = fillers?.pick()
+      if (track === null || track === undefined) return
+      log.info('播放過場音', { epoch: active.epoch, name: track.name })
+      sink.send('chat:filler', { wav: track.wav, durationMs: track.durationMs })
+    } catch (error) {
+      log.warn('過場音失敗', { message: errorMessage(error) })
+    }
+    // 還是沒有語音：800ms 後再考慮下一條。
+    armFillerTimer(active)
+  }
+
+  // ── §1.7 時間戳 ──────────────────────────────────────────
+
+  /** 只有第一句會廣播給 Renderer（R7 量的是首音）；其餘只記 log。 */
+  function publishStamps(stamps: LatencyStamps): void {
+    if (stamps.seq !== 0) return
+    sink.send('app:latency', stamps)
+  }
+
+  function reportPlayback(report: PlaybackStartReport): void {
+    const active = current
+    if (active === null || report.epoch !== active.epoch) return
+    const stamps = active.stamps.get(report.seq)
+    // 同一句只認第一次回報；重送忽略。
+    if (stamps === undefined || stamps.playedMs !== undefined) return
+
+    stamps.playedMs = report.startedAtMs - active.startedAt
+    const over = stamps.playedMs > FIRST_AUDIO_BUDGET_MS
+    log.info('第一句開始播放', {
+      epoch: active.epoch,
+      seq: report.seq,
+      firstDeltaMs: stamps.firstDeltaMs,
+      firstSentenceMs: stamps.firstSentenceMs,
+      translatedMs: stamps.translatedMs,
+      synthesizedMs: stamps.synthesizedMs,
+      playedMs: stamps.playedMs,
+      queueMs: report.queueMs,
+      budgetMs: FIRST_AUDIO_BUDGET_MS
+    })
+    // 超過門檻不放寬（§1.7）：只記錄，由使用者決定要改哪裡。
+    if (over) log.warn('首音延遲超過門檻', { playedMs: stamps.playedMs, budgetMs: FIRST_AUDIO_BUDGET_MS })
+    sink.send('app:latency', stamps)
+  }
+
+  // ── 句子處理 ─────────────────────────────────────────────
+
+  function emitSentence(active: ActiveRun, seq: number, payload: Omit<SentencePayload, 'epoch' | 'seq'>): void {
+    if (!gate.isCurrent(active.epoch)) return
+    active.spoke = true
+    clearFillerTimer(active)
+    for (const ready of queue.push({ epoch: active.epoch, seq, ...payload })) {
+      sink.send('chat:sentence', ready)
+    }
+  }
+
+  /** 一句從斷句到送出語音的完整流程；任何失敗都退回「只顯示泡泡」。 */
+  async function processSegment(active: ActiveRun, segment: Segment): Promise<void> {
+    const seq = active.seq
+    active.seq += 1
+    const stamps: LatencyStamps = { epoch: active.epoch, seq }
+    active.stamps.set(seq, stamps)
+    if (active.firstDeltaMs !== null && seq === 0) stamps.firstDeltaMs = active.firstDeltaMs
+    stamps.firstSentenceMs = now() - active.startedAt
+    publishStamps(stamps)
+
+    // 只剩標點或空白的句子：不送翻譯，泡泡照樣顯示。
+    const pre = preprocessZh(segment.text)
+    if (pre.skippable || translate === null || tts === null) {
+      emitSentence(active, seq, { text: segment.text, wav: null, durationMs: 0, fallback: false })
+      return
+    }
+
+    try {
+      const result = await translate.translate(
+        pre.text,
+        { emotion: pre.emotion, previous: active.history },
+        active.controller.signal
+      )
+      if (!gate.isCurrent(active.epoch)) return
+      stamps.translatedMs = now() - active.startedAt
+      active.history.push({ zh: pre.text, ja: result.ja })
+
+      const cue = emotionToCue(result.emotion)
+      if (cue !== null) sink.send('app:cue', cue)
+      publishStamps(stamps)
+
+      try {
+        const speech = await tts.synthesize({
+          text: result.ja,
+          epoch: active.epoch,
+          seq,
+          signal: active.controller.signal
+        })
+        if (!gate.isCurrent(active.epoch)) return
+        stamps.synthesizedMs = now() - active.startedAt
+        publishStamps(stamps)
+        emitSentence(active, seq, {
+          text: segment.text,
+          wav: speech.wav,
+          durationMs: speech.durationMs,
+          fallback: false
+        })
+      } catch (error) {
+        // TTS 失敗：這句不出聲，泡泡照樣顯示（§1.4 失敗退回）。
+        log.warn('TTS 失敗，這句只顯示泡泡', {
+          epoch: active.epoch,
+          seq,
+          message: error instanceof HermesError ? error.message : errorMessage(error)
+        })
+        emitSentence(active, seq, {
+          text: segment.text,
+          wav: null,
+          durationMs: 0,
+          fallback: true,
+          reason: errorMessage(error)
+        })
+      }
+    } catch (error) {
+      if (!gate.isCurrent(active.epoch)) return
+      log.warn('翻譯失敗，這句只顯示泡泡', { epoch: active.epoch, seq, message: errorMessage(error) })
+      emitSentence(active, seq, {
+        text: segment.text,
+        wav: null,
+        durationMs: 0,
+        fallback: true,
+        reason: errorMessage(error)
+      })
+    }
+  }
+
+  // ── Hermes 事件 ──────────────────────────────────────────
+
+  function handleSpoken(active: ActiveRun, text: string): void {
+    if (text.length === 0) return
+    // 沒有語音管線（沒設 TRANSLATE_*、或模式是僅角色／靜音）：中文直接進泡泡。
+    if (!voiceEnabled()) {
+      sink.send('chat:delta', { epoch: active.epoch, seq: 0, text })
+      return
+    }
+    for (const segment of active.segmenter.push(text)) void processSegment(active, segment)
+  }
+
+  async function handleEvent(active: ActiveRun, raw: RunsEvent): Promise<void> {
+    switch (raw.type) {
+      case 'message.delta': {
+        const event = known<'message.delta'>(raw)
+        if (active.firstDeltaMs === null) active.firstDeltaMs = now() - active.startedAt
+        const split = splitDualTrack(active.pending + event.text)
+        active.pending = split.pending
+        for (const card of split.cards) sink.send('chat:card', card)
+        handleSpoken(active, split.spoken)
+        return
+      }
+      case 'message.interim': {
+        const event = known<'message.interim'>(raw)
+        // alreadyStreamed 表示同一份文字也用 message.delta 送過了，不要顯示兩次。
+        if (event.alreadyStreamed) return
+        const split = splitDualTrack(active.pending + event.text)
+        active.pending = split.pending
+        for (const card of split.cards) sink.send('chat:card', card)
+        handleSpoken(active, split.spoken)
+        return
+      }
+      case 'tool.started': {
+        const event = known<'tool.started'>(raw)
+        log.info('工具開始', { epoch: active.epoch, tool: event.tool })
+        sink.send('app:cue', 'focus')
+        return
+      }
+      case 'tool.completed': {
+        const event = known<'tool.completed'>(raw)
+        log.info('工具結束', { epoch: active.epoch, tool: event.tool, error: event.error })
+        return
+      }
+      case 'approval.request': {
+        const event = known<'approval.request'>(raw)
+        if (event.requestId === null) {
+          log.warn('Hermes 核准要求沒有 request_id，忽略', { epoch: active.epoch })
+          return
+        }
+        approvals.set(event.requestId, { runId: active.runId ?? '', requestId: event.requestId })
+        sink.send('app:approval', {
+          id: event.requestId,
+          source: 'hermes',
+          title: event.title,
+          detail: event.detail
+        })
+        return
+      }
+      case 'run.completed': {
+        // 終止事件共用 `RunTerminalEvent`（`type` 是四個字面的聯集），Extract 定不出來，直接標型別。
+        const event = raw as RunTerminalEvent
+        sink.setRunState('idle')
+        log.info('run 完成', { epoch: active.epoch, runId: active.runId, partial: event.partial })
+        return
+      }
+      case 'run.failed': {
+        const event = raw as RunTerminalEvent
+        sink.setRunState('error')
+        sink.send('app:error', { message: event.error ?? 'Hermes run 失敗' })
+        log.error('run 失敗', { epoch: active.epoch, runId: active.runId, error: event.error })
+        return
+      }
+      case 'run.cancelled':
+      case 'run.interrupted': {
+        sink.setRunState('idle')
+        log.info('run 已停止', { epoch: active.epoch, runId: active.runId, type: raw.type })
+        return
+      }
+      default:
+        return
+    }
+  }
+
+  // ── 一輪的生命週期 ───────────────────────────────────────
+
+  function teardown(active: ActiveRun): void {
+    clearFillerTimer(active)
+    approvals.clear()
+  }
+
+  /** 把在途的請求全部作廢（打斷、開新輪、stop 都用它）。 */
+  function abortActive(active: ActiveRun | null): void {
+    if (active === null) return
+    active.controller.abort()
+    tts?.abortAll()
+    teardown(active)
+  }
+
+  /** 把上一輪作廢：清掉在途請求、播放佇列與泡泡，並告訴 Renderer 這是新的一輪。 */
+  function cancelCurrent(nextEpoch: number): void {
+    const active = current
+    if (active === null) return
+    current = null
+    abortActive(active)
+    queue.clear()
+    sink.send('chat:clear', { epoch: nextEpoch })
+  }
+
+  async function sendText(text: string): Promise<void> {
+    // 先讓 epoch 進位，上一輪的封包立刻失效，再清它的資源。
+    const epoch = gate.beginTurn()
+    cancelCurrent(epoch)
+
+    const active: ActiveRun = {
+      epoch,
+      startedAt: now(),
+      segmenter: createSegmenter(),
+      seq: 0,
+      pending: '',
+      history: [],
+      stamps: new Map(),
+      firstDeltaMs: null,
+      fillerTimer: null,
+      spoke: false,
+      controller: new AbortController(),
+      runId: null
+    }
+    current = active
+    sink.setRunState('running')
+    armFillerTimer(active)
+    log.info('開始一輪', { epoch, chars: text.length })
+
+    try {
+      for await (const event of hermes.run(text, { signal: active.controller.signal })) {
+        if (!gate.isCurrent(epoch)) break
+        active.runId = hermes.currentRunId()
+        await handleEvent(active, event)
+      }
+      // 串流結束：斷句器裡剩下的字也是要講的句子。
+      for (const segment of active.segmenter.flush()) void processSegment(active, segment)
+    } catch (error) {
+      if (!gate.isCurrent(epoch)) return
+      const message = errorMessage(error)
+      log.error('Hermes 串流中斷', { epoch, message })
+      sink.send('app:error', { message })
+      sink.setRunState('error')
+    } finally {
+      clearFillerTimer(active)
+    }
+  }
+
+  async function stop(): Promise<void> {
+    const active = current
+    if (active === null) return
+    sink.setRunState('stopping')
+    const runId = active.runId ?? hermes.currentRunId()
+    if (runId === null) return
+    try {
+      await hermes.stop(runId)
+    } catch (error) {
+      log.warn('請遠端停止失敗', { epoch: active.epoch, message: errorMessage(error) })
+    }
+  }
+
+  function interrupt(): void {
+    const active = current
+    if (active === null) return
+    const epoch = gate.interrupt()
+    abortActive(active)
+    queue.clear()
+    current = null
+    sink.send('chat:clear', { epoch })
+    sink.send('app:cue', 'listening')
+    const runId = active.runId ?? hermes.currentRunId()
+    if (runId !== null) void hermes.stop(runId).catch(() => undefined)
+  }
+
+  function resolveApproval(id: string, approved: boolean): boolean {
+    const pending = approvals.get(id)
+    if (pending === undefined) return false
+    approvals.delete(id)
+    const choice = approved ? 'once' : 'deny'
+    void hermes
+      .approve(pending.runId, pending.requestId, choice)
+      .catch((error: unknown) => {
+        log.warn('回答 Hermes 核准失敗', { id, message: errorMessage(error) })
+      })
+    return true
+  }
+
+  function dispose(): void {
+    abortActive(current)
+    current = null
+    queue.clear()
+  }
+
+  return { sendText, stop, interrupt, reportPlayback, resolveApproval, dispose }
+}

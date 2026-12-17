@@ -60,6 +60,17 @@ function resolveRoot(): string {
   return path.resolve(__dirname, '../../..')
 }
 
+/**
+ * 取一個**只有 Main 會讀**的資源檔的絕對路徑（例如 `prompts/zh-to-ja-voice.md`、
+ * `assets/fillers/`）。要在 `registerAssetProtocol()` 之後呼叫，否則根目錄還沒算出來。
+ *
+ * 與 `toAssetUrl()` 的差別：這個函式給 Node 的 `fs` 用，路徑不在白名單以內也讀得到；
+ * Renderer 拿不到它，只能走 `asset://`。
+ */
+export function resolveResourcePath(...segments: string[]): string {
+  return path.join(rootDir, ...segments)
+}
+
 /** 把相對於 `vendor`／`models`／`assets` 的路徑轉成 `asset://` URL。 */
 export function toAssetUrl(bucket: AssetBucket, relativePath: string): string {
   const normalized = relativePath.replace(/^[/\\]+/, '')
