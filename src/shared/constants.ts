@@ -20,6 +20,12 @@ export const TTS_MAX_CONCURRENCY = 2
 /** 沒有語音多久就播過場音（毫秒）。 */
 export const FILLER_IDLE_MS = 800
 
+/**
+ * 播過一條過場音之後的冷卻時間（毫秒，從那條播完起算，跨輪也算）：冷卻中不播。
+ * Hermes 常連續呼叫工具，沒有冷卻會一直重複（使用者 2026-12-17 回報 32 秒內播了 12 條）。
+ */
+export const FILLER_COOLDOWN_MS = 20_000
+
 /** VAD 偵測到持續人聲多久就觸發 Barge-in（毫秒，S7）。 */
 export const BARGE_IN_SPEECH_MS = 200
 

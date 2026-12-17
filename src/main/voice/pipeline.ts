@@ -17,7 +17,7 @@
  * 不直接 import electron，所以可以離線單元測試。
  */
 
-import { FIRST_AUDIO_BUDGET_MS, FILLER_IDLE_MS, PREWARM_IDLE_MS } from '@shared/constants'
+import { FIRST_AUDIO_BUDGET_MS, FILLER_COOLDOWN_MS, FILLER_IDLE_MS, PREWARM_IDLE_MS } from '@shared/constants'
 import type { PlaybackStartReport, RendererEventMap, RendererEventName, SentencePayload } from '@shared/ipc'
 import type { Logger } from '@shared/log'
 import type { AppMode, LatencyStamps, RunState } from '@shared/types'
@@ -88,7 +88,7 @@ interface ActiveRun {
   firstDeltaMs: number | null
   /** 過場音計時器。 */
   fillerTimer: ReturnType<typeof setTimeout> | null
-  /** 這輪是否已經送過句子（送過就不再有過場音）。 */
+  /** 這輪是否已經斷出句子（有文字要講了就不再有過場音）。 */
   spoke: boolean
   controller: AbortController
   /** 處理中與處理完的句子；全部結束才回到 `idle`。 */
@@ -138,6 +138,8 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
   let current: ActiveRun | null = null
   /** 上次用到 TTS 的時間；閒置太久就重新預熱（§1.7 手段 4）。啟動時的預熱在 `index.ts`。 */
   let lastTtsAt = now()
+  /** 過場音冷卻到什麼時候；跨輪共用，播過一條後要安靜 FILLER_COOLDOWN_MS 才能再播。 */
+  let fillerReadyAt = 0
 
   function voiceEnabled(): boolean {
     return translate !== null && tts !== null && wantsVoice(mode())
@@ -152,13 +154,13 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     }
   }
 
-  /** `playingMs` 是剛送出那條過場音的長度：要等它播完才開始算安靜時間。 */
-  function armFillerTimer(active: ActiveRun, playingMs = 0): void {
+  /** 至少安靜 FILLER_IDLE_MS；還在冷卻就等到冷卻結束。 */
+  function armFillerTimer(active: ActiveRun): void {
     if (fillers === undefined || active.spoke) return
     clearFillerTimer(active)
     active.fillerTimer = setTimeout(() => {
       void playFiller(active)
-    }, playingMs + FILLER_IDLE_MS)
+    }, Math.max(FILLER_IDLE_MS, fillerReadyAt - now()))
     // 不要為了過場音吊住 event loop。
     active.fillerTimer.unref?.()
   }
@@ -167,7 +169,6 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     if (!gate.isCurrent(active.epoch) || active.spoke) return
     // 只有要出聲的模式才播；而且過場音要等檔案讀完（第一次用到時才讀）。
     if (!wantsVoice(mode()) || !voiceEnabled()) return
-    let playingMs = 0
     try {
       await fillers?.load()
       if (!gate.isCurrent(active.epoch) || active.spoke) return
@@ -175,12 +176,12 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       if (track === null || track === undefined) return
       log.info('播放過場音', { epoch: active.epoch, name: track.name })
       sink.send('chat:filler', { wav: track.wav, durationMs: track.durationMs })
-      playingMs = track.durationMs
+      fillerReadyAt = now() + track.durationMs + FILLER_COOLDOWN_MS
     } catch (error) {
       log.warn('過場音失敗', { message: errorMessage(error) })
     }
-    // 這條播完還是沒有語音：再安靜 800ms 才考慮下一條，否則會在 Renderer 越排越長。
-    armFillerTimer(active, playingMs)
+    // 這條播完還是沒有文字：等冷卻結束才考慮下一條，避免長工具時一直重複。
+    armFillerTimer(active)
   }
 
   // ── §1.7 時間戳 ──────────────────────────────────────────
@@ -220,8 +221,6 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
 
   function emitSentence(active: ActiveRun, seq: number, payload: Omit<SentencePayload, 'epoch' | 'seq'>): void {
     if (!gate.isCurrent(active.epoch) || active.stopped) return
-    active.spoke = true
-    clearFillerTimer(active)
     for (const ready of queue.push({ epoch: active.epoch, seq, ...payload })) {
       sink.send('chat:sentence', ready)
     }
@@ -304,6 +303,9 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
   }
 
   function queueSegment(active: ActiveRun, segment: Segment): void {
+    // 斷出句子就停過場音：正式語音再一兩秒就到，這時再排過場音只會擋在它前面。
+    active.spoke = true
+    clearFillerTimer(active)
     active.tasks.push(processSegment(active, segment))
   }
 

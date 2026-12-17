@@ -5,7 +5,7 @@ import type {
   RendererEventName,
   SentencePayload
 } from '../../src/shared/ipc'
-import { PREWARM_IDLE_MS } from '../../src/shared/constants'
+import { FILLER_COOLDOWN_MS, PREWARM_IDLE_MS } from '../../src/shared/constants'
 import type { Logger } from '../../src/shared/log'
 import type { RunState, TranslateResult } from '../../src/shared/types'
 import type { RunsClient } from '../../src/main/hermes/client'
@@ -510,9 +510,9 @@ describe('語音管線：§1.7 時間戳與過場音', () => {
 })
 
 describe('語音管線：idle、預熱與停止', () => {
-  it('下一條過場音要等上一條播完，再安靜 800ms', async () => {
+  it('播過一條過場音就冷卻：播完後 FILLER_COOLDOWN_MS 內不再播', async () => {
     vi.useFakeTimers()
-    const track: FillerTrack = { name: 'checking.wav', wav: new ArrayBuffer(8), durationMs: 3_000 }
+    const track: FillerTrack = { name: 'checking.wav', wav: new ArrayBuffer(8), durationMs: 1_000 }
     const { pipeline, sink } = createHarness({
       fillers: { load: async () => [track], pick: () => track, size: 1 }
     })
@@ -521,13 +521,60 @@ describe('語音管線：idle、預熱與停止', () => {
 
     await vi.advanceTimersByTimeAsync(800)
     await flush(30)
-    await vi.advanceTimersByTimeAsync(3_000 + 800 - 1)
-    await flush(30)
     expect(pick(sink, 'chat:filler')).toHaveLength(1)
 
+    // 冷卻從這條播完（1s）起算。
+    await vi.advanceTimersByTimeAsync(1_000 + FILLER_COOLDOWN_MS - 1)
+    await flush(30)
+    expect(pick(sink, 'chat:filler')).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1)
     await flush(30)
     expect(pick(sink, 'chat:filler')).toHaveLength(2)
+    pipeline.dispose()
+  })
+
+  it('冷卻跨輪：上一輪剛播過，新的一輪要等冷卻結束才播', async () => {
+    vi.useFakeTimers()
+    const track: FillerTrack = { name: 'hmm.wav', wav: new ArrayBuffer(8), durationMs: 1_000 }
+    const { pipeline, sink } = createHarness({
+      fillers: { load: async () => [track], pick: () => track, size: 1 }
+    })
+    void pipeline.sendText('第一輪')
+    await flush()
+    await vi.advanceTimersByTimeAsync(800)
+    await flush(30)
+    expect(pick(sink, 'chat:filler')).toHaveLength(1)
+
+    // 過 5 秒開新的一輪：冷卻還剩 1s + 冷卻 − 5s。
+    await vi.advanceTimersByTimeAsync(5_000)
+    void pipeline.sendText('第二輪')
+    await flush()
+    await vi.advanceTimersByTimeAsync(1_000 + FILLER_COOLDOWN_MS - 5_000 - 1)
+    await flush(30)
+    expect(pick(sink, 'chat:filler')).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await flush(30)
+    expect(pick(sink, 'chat:filler')).toHaveLength(2)
+    pipeline.dispose()
+  })
+
+  it('斷出第一句就停過場音，不等語音合成完', async () => {
+    vi.useFakeTimers()
+    const track: FillerTrack = { name: 'ok.wav', wav: new ArrayBuffer(8), durationMs: 500 }
+    const { pipeline, sink, hermes } = createHarness({
+      // 合成一直沒回來：語音還沒送出，但文字已經到了。
+      synthesize: () => new Promise(() => {}),
+      fillers: { load: async () => [track], pick: () => track, size: 1 }
+    })
+    void pipeline.sendText('查一下')
+    await flush()
+    hermes.streams[0].push(delta('我查好了。'))
+    await flush(30)
+
+    await vi.advanceTimersByTimeAsync(FILLER_COOLDOWN_MS)
+    await flush(30)
+    expect(pick(sink, 'chat:filler')).toHaveLength(0)
+    expect(sentences(sink)).toHaveLength(0)
     pipeline.dispose()
   })
 

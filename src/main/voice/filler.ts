@@ -27,7 +27,7 @@ export interface FillerTrack {
 export interface FillerLibrary {
   /** 讀一次並快取；失敗（資料夾不存在、檔名不是 wav、wav 壞掉）回空陣列。 */
   load(): Promise<FillerTrack[]>
-  /** 隨機挑一條；沒載入或沒有檔案時回 null。 */
+  /** 隨機挑一條，不會連續挑到同一條（只有一條時例外）；沒載入或沒有檔案時回 null。 */
   pick(): FillerTrack | null
   /** 已載入的條數（log 與測試用）。 */
   readonly size: number
@@ -50,6 +50,8 @@ export function createFillerLibrary(options: FillerLibraryOptions): FillerLibrar
   const random = options.random ?? Math.random
   let tracks: FillerTrack[] = []
   let loaded = false
+  /** 上一次挑到的索引；下一次要避開，免得同一句連播。 */
+  let lastIndex = -1
 
   return {
     async load(): Promise<FillerTrack[]> {
@@ -78,7 +80,12 @@ export function createFillerLibrary(options: FillerLibraryOptions): FillerLibrar
 
     pick(): FillerTrack | null {
       if (tracks.length === 0) return null
-      const index = Math.min(tracks.length - 1, Math.floor(random() * tracks.length))
+      if (tracks.length === 1) return tracks[0] ?? null
+      // 第一次從全部挑；之後從「上一條以外」的 n-1 條挑，抽到 ≥ lastIndex 的位置就往後挪一格。
+      const pool = lastIndex < 0 ? tracks.length : tracks.length - 1
+      let index = Math.min(pool - 1, Math.floor(random() * pool))
+      if (lastIndex >= 0 && index >= lastIndex) index += 1
+      lastIndex = index
       return tracks[index] ?? null
     },
 
