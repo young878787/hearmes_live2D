@@ -79,6 +79,7 @@ flowchart TD
 - Renderer 收到 `idle` cue 時若播放器還 `busy`（解碼、播放或排隊中），等 `onIdle` 才套用。
 - **播放看門狗**（`renderer/audio/playback.ts`）：超過音訊長度＋`PLAYBACK_STALL_MS`（3s）沒收到 `onended`，就停掉這句、播下一句。解碼失敗與卡住都經 `app:playback-failed` 回報 Main，記到 `logs/playback/`。
 - 打斷原因（開口、停止鈕、新的一輪）與聽到幾句記到 `logs/voice/`。
+- **作廢的輪次一定請遠端停**（`requestStop`，打斷、停止鈕、被新的一輪取代都算，每輪只請一次）：打斷不中止 `POST /v1/runs`，拿到 `run_id` 後（`onStarted`）發現已作廢就補呼叫 `hermes.stop`。
 - 打斷（`interrupt`）同時把 run 狀態設回 `idle`：舊串流的終止事件不會再被處理。
 - 打斷後舊 epoch 的封包**一律丟棄、不補播**（紅線 6）；Renderer 收到 `chat:clear` 就停止播放並把嘴閉起來。
 - 過場音：run 進行中且**尚未斷出任何句子**時，安靜滿 `FILLER_IDLE_MS`（800）播一條 `assets/fillers/*.wav`；播過一條就冷卻 `FILLER_COOLDOWN_MS`（20s，從那條播完起算，**跨輪共用**），冷卻中不播；不連續播同一條；斷出第一句（文字到了、語音還在翻譯／合成）就停。檔案不存在時靜默跳過（不進版控，要先跑 `npm run gen:fillers`）。

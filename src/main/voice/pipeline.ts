@@ -118,8 +118,10 @@ interface ActiveRun {
   stopped: boolean
   /** Hermes 事件串流已經結束。 */
   done: boolean
-  /** 這輪目前的 run id（`stop()` 要用）。 */
+  /** 這輪的 run id；`POST /v1/runs` 回應前是 `null`。 */
   runId: string | null
+  /** 已經請遠端停過（只請一次）。 */
+  stopRequested: boolean
   /** 講到哪、聽到哪；被切斷時用來決定下一輪要帶什麼。 */
   progress: TurnProgress
 }
@@ -454,6 +456,17 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     approvals.clear()
   }
 
+  /** 請遠端停止這一輪；還沒拿到 run id 就等 `onStarted` 再呼叫一次。 */
+  async function requestStop(active: ActiveRun): Promise<void> {
+    if (active.done || active.stopRequested || active.runId === null) return
+    active.stopRequested = true
+    try {
+      await hermes.stop(active.runId)
+    } catch (error) {
+      log.warn('請遠端停止失敗', { epoch: active.epoch, message: errorMessage(error) })
+    }
+  }
+
   /** 把在途的請求全部作廢（打斷、開新輪、stop 都用它）。 */
   function abortActive(active: ActiveRun | null): void {
     if (active === null) return
@@ -485,6 +498,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     if (active === null) return
     retire(active, '新的一輪')
     abortActive(active)
+    void requestStop(active)
     queue.clear()
     sink.send('chat:clear', { epoch: nextEpoch })
   }
@@ -515,6 +529,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       stopped: false,
       done: false,
       runId: null,
+      stopRequested: false,
       progress: { text, source, tools, lines: [], shown: false, settled: false, stoppedAtMs: null, heard }
     }
     current = active
@@ -536,10 +551,18 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     })
 
     try {
-      const run = hermes.run(text, { sessionId, instructions, signal: active.controller.signal })
+      const run = hermes.run(text, {
+        sessionId,
+        instructions,
+        signal: active.controller.signal,
+        onStarted: (runId) => {
+          active.runId = runId
+          // 等回應的期間就被打斷或按了停止。
+          if (!gate.isCurrent(epoch) || active.stopped) void requestStop(active)
+        }
+      })
       for await (const event of run) {
         if (!gate.isCurrent(epoch)) break
-        active.runId = hermes.currentRunId()
         await handleEvent(active, event)
       }
       // 串流結束：斷句器裡剩下的字也是要講的句子。
@@ -578,13 +601,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       return
     }
     sink.setRunState('stopping')
-    const runId = active.runId ?? hermes.currentRunId()
-    if (runId === null) return
-    try {
-      await hermes.stop(runId)
-    } catch (error) {
-      log.warn('請遠端停止失敗', { epoch: active.epoch, message: errorMessage(error) })
-    }
+    await requestStop(active)
   }
 
   function interrupt(): void {
@@ -598,8 +615,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     sink.setRunState('idle')
     sink.send('chat:clear', { epoch })
     sink.send('app:cue', 'listening')
-    const runId = active.runId ?? hermes.currentRunId()
-    if (runId !== null) void hermes.stop(runId).catch(() => undefined)
+    void requestStop(active)
   }
 
   function resolveApproval(id: string, approved: boolean): boolean {

@@ -57,6 +57,8 @@ export interface FakeHermes {
   /** 每次 `run()` 的輸入，和 `streams` 同序。 */
   runs: Array<{ text: string; options: RunOptions }>
   stopCalls: string[]
+  /** 設成 promise 就擋住 `POST /v1/runs` 的回應，直到它 resolve。 */
+  startGate: Promise<void> | null
   approveCalls: Array<{ runId: string; requestId: string; choice: string }>
 }
 
@@ -66,7 +68,6 @@ export function createFakeHermes(): FakeHermes {
   const stopCalls: string[] = []
   const approveCalls: Array<{ runId: string; requestId: string; choice: string }> = []
   const client = {
-    currentRunId: () => 'run-1',
     stop: async (runId: string) => {
       stopCalls.push(runId)
     },
@@ -75,12 +76,17 @@ export function createFakeHermes(): FakeHermes {
     },
     run: async function* (text: string, options: RunOptions = {}): AsyncGenerator<RunsEvent> {
       runs.push({ text, options })
+      const runId = `run-${runs.length}`
       const stream = new FakeStream()
       streams.push(stream)
+      if (fake.startGate !== null) await fake.startGate
+      options.onStarted?.(runId)
+      if (options.signal?.aborted === true) return
       yield* stream
     }
   } as unknown as RunsClient
-  return { client, streams, runs, stopCalls, approveCalls }
+  const fake: FakeHermes = { client, streams, runs, stopCalls, startGate: null, approveCalls }
+  return fake
 }
 
 export function delta(text: string): RunsEvent {

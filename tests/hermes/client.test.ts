@@ -338,24 +338,6 @@ describe('createRunsClient：事件串流', () => {
     expect(events).toHaveLength(1)
     expect(reads).toBe(1)
   })
-
-  it('currentRunId 在迭代中有值、結束後是 null', async () => {
-    const { fetch } = routeFetch((call) =>
-      call.url.endsWith('/v1/runs')
-        ? jsonResponse(202, { run_id: 'run_9', status: 'started' })
-        : sseResponse(['data: {"event":"run.completed","run_id":"run_9"}\n\n'])
-    )
-    const client = createRunsClient(CONFIG, { fetch })
-    expect(client.currentRunId()).toBe(null)
-
-    const seen: (string | null)[] = []
-    for await (const event of client.run('hi')) {
-      seen.push(client.currentRunId())
-      expect(event.type).toBe('run.completed')
-    }
-    expect(seen).toEqual(['run_9'])
-    expect(client.currentRunId()).toBe(null)
-  })
 })
 
 describe('createRunsClient：HTTP 錯誤分類', () => {
@@ -574,6 +556,26 @@ describe('createRunsClient：stop 與 approval', () => {
 })
 
 describe('createRunsClient：呼叫端中斷', () => {
+  it('H1 建立 run 的途中中斷：不中止 POST，拿到 run id 就通知，不再訂閱事件', async () => {
+    let respond!: (response: FetchResponse) => void
+    const { fetch, calls } = routeFetch(() => new Promise<FetchResponse>((resolve) => (respond = resolve)))
+    const client = createRunsClient(CONFIG, { fetch })
+    const controller = new AbortController()
+    const started: string[] = []
+
+    const iterator = client
+      .run('hi', { signal: controller.signal, onStarted: (runId) => started.push(runId) })
+      [Symbol.asyncIterator]()
+    const first = iterator.next()
+    controller.abort()
+    expect(calls[0].init.signal?.aborted).toBe(false)
+
+    respond(jsonResponse(202, { run_id: 'r' }))
+    await expect(first).resolves.toEqual({ done: true, value: undefined })
+    expect(started).toEqual(['r'])
+    expect(calls).toHaveLength(1)
+  })
+
   it('barge-in 中止迭代：靜默結束、不擲錯', async () => {
     let stream!: ControllableStream
     const { fetch, calls } = routeFetch((call) => {
@@ -591,7 +593,6 @@ describe('createRunsClient：呼叫端中斷', () => {
     controller.abort()
 
     await expect(first).resolves.toEqual({ done: true, value: undefined })
-    expect(client.currentRunId()).toBe(null)
     expect(calls.length).toBeGreaterThanOrEqual(2)
   })
 })

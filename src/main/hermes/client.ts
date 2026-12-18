@@ -149,8 +149,10 @@ export interface RunOptions {
   instructions?: string
   /** 冪等鍵：重送同一輪時避免建立兩個 run；不填就不送這個標頭。 */
   idempotencyKey?: string
-  /** 呼叫端的中斷訊號（barge-in 時用）。 */
+  /** 呼叫端的中斷訊號（barge-in 時用）。`run()` 只拿它中止事件串流，不中止建立 run。 */
   signal?: AbortSignal
+  /** `run()` 拿到 run id 時呼叫，就算呼叫端已經中斷也會；要請遠端停止就靠它。 */
+  onStarted?: (runId: string) => void
 }
 
 /** 建立 run 的結果。 */
@@ -183,12 +185,15 @@ export interface ApprovalOptions {
 export interface RunsClient {
   /**
    * 建立一輪 run 並回傳 run id。
-   * 想要早一點拿到錯誤（例如 key 錯）或早一點拿到 run id（`stop` 需要），就用這個而不是 `run()`。
+   * 想要早一點拿到錯誤（例如 key 錯），就用這個而不是 `run()`。
    */
   startRun(text: string, options?: RunOptions): Promise<RunsStartResult>
   /** 訂閱某個 run 的事件串流；收到終止事件會自動結束迭代。 */
   events(runId: string, options?: { signal?: AbortSignal }): AsyncIterable<RunsEvent>
-  /** `startRun` ＋ `events` 的方便組合。錯誤會在第一次迭代時擲出。 */
+  /**
+   * `startRun` ＋ `events` 的方便組合。錯誤會在第一次迭代時擲出。
+   * 中斷時不中止 `POST /v1/runs`：請求可能已經送到遠端，中止就拿不到 run id，也就停不掉它。
+   */
   run(text: string, options?: RunOptions): AsyncIterable<RunsEvent>
   /** 中斷某個 run（`POST /stop`）。失敗時擲 `HermesError`，呼叫端要自己接住。 */
   stop(runId: string): Promise<void>
@@ -196,8 +201,6 @@ export interface RunsClient {
   approve(runId: string, requestId: string, choice: ApprovalChoice, options?: ApprovalOptions): Promise<void>
   /** 健康檢查；不丟例外。 */
   health(): Promise<RunsHealth>
-  /** 目前正在迭代的 run id；沒有時是 null（給 `stop()` 用）。 */
-  currentRunId(): string | null
 }
 
 // ── 內部工具 ──────────────────────────────────────────────────────────────
@@ -295,7 +298,6 @@ class RunsClientImpl implements RunsClient {
   private readonly clock: TimerClock
   private readonly timeouts: RunsClientTimeouts
   private readonly extraHeaders: Record<string, string>
-  private activeRunId: string | null = null
 
   constructor(config: HermesConfig, options: RunsClientOptions = {}) {
     this.config = config
@@ -490,13 +492,10 @@ class RunsClientImpl implements RunsClient {
   }
 
   async *run(text: string, options: RunOptions = {}): AsyncGenerator<RunsEvent> {
-    const started = await this.startRun(text, options)
-    this.activeRunId = started.runId
-    try {
-      yield* this.events(started.runId, { signal: options.signal })
-    } finally {
-      if (this.activeRunId === started.runId) this.activeRunId = null
-    }
+    const { runId } = await this.startRun(text, { ...options, signal: undefined })
+    options.onStarted?.(runId)
+    if (options.signal?.aborted === true) return
+    yield* this.events(runId, { signal: options.signal })
   }
 
   async stop(runId: string): Promise<void> {
@@ -553,10 +552,6 @@ class RunsClientImpl implements RunsClient {
       const message = error instanceof HermesError ? error.message : transportMessage(error)
       return { ok: false, status: null, detail: message }
     }
-  }
-
-  currentRunId(): string | null {
-    return this.activeRunId
   }
 }
 
