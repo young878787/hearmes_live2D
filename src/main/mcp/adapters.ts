@@ -90,6 +90,7 @@ export function createAppLauncherAdapter(): AppLauncherAdapter {
         // 最多查 3 條本機路徑，只在工具被呼叫時跑，不在語音路徑上。
         // ast-grep-ignore: hl2d-no-sync-io
         if (!existsSync(candidate)) continue
+        // eslint-disable-next-line no-await-in-loop -- 有順序：前一條開不了才試下一條
         const error = await shell.openPath(candidate)
         if (error === '') return
       }

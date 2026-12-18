@@ -188,6 +188,7 @@ for (const group of groups) {
       }
       continue
     }
+    // eslint-disable-next-line no-await-in-loop -- 檔案大，一次下載一個，進度也好讀
     if ((await download(asset)) === 'failed') failed += 1
   }
   const license = ASSETS[group][0].license

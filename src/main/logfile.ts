@@ -102,11 +102,13 @@ export function createLogFile(options: LogFileOptions): LogFile {
       for (const category of [...SCOPED_CATEGORIES, DEFAULT_CATEGORY, ERROR_CATEGORY]) {
         const folder = path.join(dir, category)
         // 資料夾還不存在是正常情況（還沒寫過這一類）。
+        // eslint-disable-next-line no-await-in-loop -- 啟動時清舊 log，不急，逐一做就好
         const names = await readdir(folder).catch(() => [])
         for (const name of names) {
           const match = LOG_NAME.exec(name)
           if (match === null) continue
           const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+          // eslint-disable-next-line no-await-in-loop -- 同上；也不會一次開一堆檔案操作
           if (date < oldest) await unlink(path.join(folder, name)).catch(warnOnce)
         }
       }

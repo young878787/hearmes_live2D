@@ -138,6 +138,7 @@ for (const item of items) {
 
   const startedAt = Date.now()
   try {
+    // eslint-disable-next-line no-await-in-loop -- 有依賴：前文要帶前幾句的譯文
     const result = await translator.translate(pre.text, { emotion: pre.emotion, previous })
     const elapsed = Date.now() - startedAt
     stats.ok += 1

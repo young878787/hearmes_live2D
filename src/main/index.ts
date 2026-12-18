@@ -226,7 +226,10 @@ setLogSink(logFile.write)
 // 自訂協定的 privileges 一定要在 ready 之前登記。
 registerAssetScheme()
 
-app.whenReady().then(start)
+app
+  .whenReady()
+  .then(start)
+  .catch((error: unknown) => fail(errorMessage(error)))
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

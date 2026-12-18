@@ -452,6 +452,7 @@ class RunsClientImpl implements RunsClient {
       const decoder = new TextDecoder('utf-8')
       const parser = createSseParser()
       for (;;) {
+        // eslint-disable-next-line no-await-in-loop -- 串流只能依序讀
         const result = await reader.read()
         disarmIdleTimer()
         if (result.done) return
