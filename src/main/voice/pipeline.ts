@@ -284,7 +284,13 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
   function muteAfterTimeout(active: ActiveRun, seq: number): void {
     if (!active.ttsTimedOut) log.warn('TTS 逾時，這一輪後面的句子只顯示泡泡', { epoch: active.epoch, seq })
     active.ttsTimedOut = true
-    for (const [other, synth] of active.synths) if (other > seq) synth.abort()
+    // Map 的順序就是排隊順序。排在這句之後的也要中止，就算 seq 較小：翻譯完成的順序可能是亂的，
+    // 留著它們會讓泡泡再多等好幾輪逾時。
+    let queuedLater = false
+    for (const [other, synth] of active.synths) {
+      if (other === seq) queuedLater = true
+      else if (queuedLater || other > seq) synth.abort()
+    }
   }
 
   /** 一句從斷句到送出語音的完整流程；任何失敗都退回「只顯示泡泡」。 */

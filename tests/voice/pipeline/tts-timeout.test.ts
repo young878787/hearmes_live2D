@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TtsConfig } from '../../../src/shared/env-schema'
 import { createTtsClient, type TtsFetchLikeInit, type TtsFetchLikeResponse } from '../../../src/main/tts/client'
 import { buildWav } from '../../tts/fakes'
-import { createHarness, delta, flush, sentences } from './fakes'
+import { createHarness, delta, flush, sentences, type HarnessOptions } from './fakes'
 
 const TIMEOUT_MS = 1_000
 const CONFIG: TtsConfig = { baseUrl: 'http://tts.test', apiKey: null, voice: 'v', styleCaption: 's' }
@@ -27,7 +27,10 @@ async function failed(): Promise<TtsFetchLikeResponse> {
 }
 
 /** `respond` 依第幾個請求決定 TTS 怎麼回；`inputs` 是實際送出的句子。 */
-function setup(respond: (index: number, init: TtsFetchLikeInit) => Promise<TtsFetchLikeResponse>) {
+function setup(
+  respond: (index: number, init: TtsFetchLikeInit) => Promise<TtsFetchLikeResponse>,
+  translate?: HarnessOptions['translate']
+) {
   const inputs: string[] = []
   const tts = createTtsClient(CONFIG, {
     timeoutMs: TIMEOUT_MS,
@@ -36,7 +39,7 @@ function setup(respond: (index: number, init: TtsFetchLikeInit) => Promise<TtsFe
       return respond(inputs.length - 1, init)
     }
   })
-  return { ...createHarness({ tts }), inputs }
+  return { ...createHarness({ tts, translate }), inputs }
 }
 
 async function say(h: ReturnType<typeof setup>, turn: number, lines: string[]): Promise<void> {
@@ -65,6 +68,20 @@ describe('語音管線：TTS 逾時', () => {
     expect(sentences(h.sink).map((item) => item.text)).toEqual(EIGHT)
     expect(sentences(h.sink).every((item) => item.wav === null && item.fallback)).toBe(true)
     expect(h.inputs).toHaveLength(2)
+  })
+
+  it('翻譯完成的順序相反、前面的句子排在後面：一樣在 2 倍逾時內全部出現', async () => {
+    const h = setup(
+      (_index, init) => stuck(init),
+      async (zh) => {
+        // 第 8 句最先翻好，第 1 句最後。
+        await new Promise((resolve) => setTimeout(resolve, EIGHT.length - EIGHT.indexOf(zh)))
+        return { ja: zh, emotion: null, elapsedMs: 1 }
+      }
+    )
+    await say(h, 0, EIGHT)
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS * 2 - 1)
+    expect(sentences(h.sink).map((item) => item.text)).toEqual(EIGHT)
   })
 
   it('逾時之後才到的句子：不合成，馬上顯示泡泡', async () => {
