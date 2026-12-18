@@ -17,7 +17,7 @@ flowchart TD
     AssetProtocol --> AutoGrant["capture.enableDisplayMediaAutoGrant"]
     AutoGrant --> NewHub["Hub 建立"]
     NewHub --> CaptureBridge["capture.createCaptureBridge"]
-    CaptureBridge --> NewWindow["window.createMainWindow（透明、無框、置頂）"]
+    CaptureBridge --> NewWindow["window.createMainWindow（透明、無框、置頂、macOS panel）"]
     NewWindow --> Attach["Hub.attach（補送 mode／state）"]
     Attach --> Tray["tray.createTray（四種模式）"]
     Tray --> Approval["approval.createApprovalGate"]

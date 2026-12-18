@@ -1,6 +1,7 @@
 /**
  * 透明、無框、置頂、無陰影的桌面寵物視窗（總體計畫 §2.3）。
- * macOS 要 `visibleOnAllWorkspaces`，切桌面空間時寵物才跟著走。
+ * macOS 要 `visibleOnAllWorkspaces`，切桌面空間時寵物才跟著走；
+ * 另外要 `type: 'panel'`，否則一般視窗浮不上別人的全螢幕 App 那一頁（見 pitfalls 12）。
  */
 
 import { BrowserWindow, screen } from 'electron'
@@ -35,6 +36,7 @@ export function createMainWindow(hub: Hub): BrowserWindow {
     skipTaskbar: true,
     backgroundColor: '#00000000',
     show: false,
+    ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
     // 視窗沒有焦點時，第一下點擊就要能點到輸入框與按鈕。
     acceptFirstMouse: true,
     webPreferences: {

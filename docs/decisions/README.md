@@ -15,6 +15,7 @@ ADR 只記「為什麼」。**現行規則看 `docs/guides/coding-style.md`、`d
 | [0005](0005-secrets-only-in-env.md) | 機密只放 `.env`，只有 Main 讀 | 採用 | 安全 | — | `rule:hl2d-renderer-no-main-import`、`test:tests/shared/env-schema.test.ts` |
 | [0006](0006-assets-out-of-repo.md) | 模型與授權資產不進版控 | 採用 | 授權 | — | — |
 | [0007](0007-japanese-voice-chinese-bubble.md) | 日文語音配中文泡泡的逐句管線 | 採用 | 語音 | — | `rule:hl2d-translate-body-reasoning-off`、`test:tests/voice/` |
+| [0008](0008-macos-panel-window.md) | macOS 寵物視窗建成 panel | 採用 | 視窗 | — | — |
 
 ## 引用寫法
 

@@ -177,6 +177,21 @@ model.scale.set(state.baseScale * state.scale)
 - ❌ Core 6.x 把 `renderOrders` 等移到 `Model`，`untitled-pixi-live2d-engine@1.5.3` 讀 `model.drawables.renderOrders` 會拋 `Cannot read properties of undefined (reading '0')`。
 - ✅ 用 Cubism SDK for Web **5-r.4** 的 core（載入後版本顯示 `05.01.0000`），檔名改成 `vendor/cubism/live2dcubismcore.js`。下載說明見 [`scripts/fetch-assets.mjs`](../../scripts/fetch-assets.mjs)。擋：無（資產不在版控，靠 `fetch-assets` 提示）。
 
+### 12. Electron 視窗：只設 `visibleOnAllWorkspaces` 浮不上全螢幕 App
+
+```ts
+// ❌ isVisibleOnAllWorkspaces() 回 true，切一般桌面會跟，
+//    但三指切到別人的全螢幕 App 那一頁，角色不在
+new BrowserWindow({ ...opts })
+win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+
+// ✅ macOS 另外建成 panel（NonactivatingPanel），才浮得上全螢幕 App 的空間
+new BrowserWindow({ ...opts, ...(process.platform === 'darwin' ? { type: 'panel' } : {}) })
+win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+```
+
+位置：[`src/main/window.ts`](../../src/main/window.ts)。`electron.d.ts` 的 `type` 只標成 `string`，要以實測為準：開著角色切到全螢幕 App，用 `CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly)` 確認 480×480 視窗在目前這一頁（完整指令見計畫 `2026-12-17-follow-current-space.md` §4）。擋：無（vitest 沒有 BrowserWindow，靠實機在場檢查）。
+
 ## 共通教訓
 
 - **原生 addon／Electron API 的預設值與型別宣告不可信**：以實測為準，並把「取值」抽成純函式寫回歸測試（例 2、4、6）。
