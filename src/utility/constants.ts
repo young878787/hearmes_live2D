@@ -32,9 +32,10 @@ export const VAD_MIN_SPEECH_SEC = 0.25
 
 /**
  * 多短的靜音就把語句切開（秒）。這個值同時決定「短停頓」的偵測粒度：
- * 設定越小，pipeline 越快拿到語句邊界去跑 Smart Turn。
+ * 設定越小，pipeline 越快拿到語句邊界去跑 Smart Turn，但句中換氣也會被切開：
+ * 門檻 0.6 配 0.25 秒時，Smart Turn 會在換氣處誤判講完，一句話被送出兩次。
  */
-export const VAD_MIN_SILENCE_SEC = 0.25
+export const VAD_MIN_SILENCE_SEC = 0.35
 
 /** 單句最長允許多長（秒）。超過就強制切開，避免串流記憶體無限成長。 */
 export const VAD_MAX_SPEECH_SEC = 30
