@@ -227,16 +227,17 @@ export function createTtsClient(config: TtsConfig, options: TtsClientOptions = {
     const text = typeof request === 'string' ? request : request.text
     const external = typeof request === 'string' ? undefined : request.signal
     if (text.trim().length === 0) throw new TtsError('invalid', 'TTS 合成沒有內容（空字串）')
-    if (external?.aborted === true) throw new TtsError('aborted', 'TTS 合成已取消（外部 signal 已中止）')
+    const cancelled = (): boolean => external?.aborted === true
+    if (cancelled()) throw new TtsError('aborted', 'TTS 合成已取消（外部 signal 已中止）')
 
-    // 拿到名額前可能剛好被 abortAll() 插隊（那一刻還沒登記 controller），所以再確認一次世代。
+    // 輪到名額的同時可能剛好被 abortAll() 或外部 signal 中止（那一刻還沒登記 controller），所以再確認一次。
     const generationAtQueue = generation
     await acquire(external)
-    if (generation !== generationAtQueue) {
+    if (generation !== generationAtQueue || cancelled()) {
       // 名額已經拿到了，先歸還再拋錯，否則 active 會一路漏下去、之後的請求全部卡住。
       active -= 1
       release()
-      throw new TtsError('aborted', 'TTS 合成已中止（abortAll）')
+      throw new TtsError('aborted', 'TTS 合成已中止（還沒送出）')
     }
 
     // 逾時控制器：到點就 abort；外部 signal 中止時一併傳播到同一個 controller。

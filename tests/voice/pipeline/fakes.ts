@@ -146,6 +146,8 @@ export function createTts(stub: SynthesizeStub | undefined): TtsClient {
 }
 
 export interface HarnessOptions {
+  /** 換掉假的 TTS client（測真的排隊與逾時）。 */
+  tts?: TtsClient
   /** 換掉假的 Hermes client（測真的 client 與管線接起來的行為）。 */
   hermes?: RunsClient
   translate?: TranslateStub
@@ -167,7 +169,7 @@ export function createHarness(options: HarnessOptions = {}) {
     hermes: options.hermes ?? hermes.client,
     session: createSessionManager({ log: silentLogger, now: options.now }),
     translate: translateEnabled ? createTranslator(options.translate) : null,
-    tts: createTts(options.synthesize),
+    tts: options.tts ?? createTts(options.synthesize),
     mode: options.mode ?? (() => 'full'),
     sink,
     log: silentLogger,

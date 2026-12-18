@@ -275,6 +275,27 @@ describe('createTtsClient：abortAll', () => {
     client.abortAll()
     await expect(first).rejects.toBeInstanceOf(TtsError)
   })
+
+  it('剛拿到名額、外部 signal 就中止：不送出去，名額還回來', async () => {
+    const texts: unknown[] = []
+    const client = createTtsClient(CONFIG, {
+      maxConcurrency: 1,
+      fetchImpl: async (_url, init) => {
+        texts.push(sentBody(init).input)
+        return wavResponse(24_000)
+      }
+    })
+    const controller = new AbortController()
+
+    // 第一句一結束就中止：這時第二句已經輪到名額，但還沒送出請求。
+    const first = client.synthesize('一。').then(() => controller.abort())
+    const second = client.synthesize({ text: '二。', signal: controller.signal })
+
+    expect((await catchTtsError(second)).kind).toBe('aborted')
+    await first
+    await client.synthesize('三。')
+    expect(texts).toEqual(['一。', '三。'])
+  })
 })
 
 describe('createTtsClient：預熱', () => {

@@ -23,10 +23,14 @@ flowchart TD
     Event -- "run.completed／run.failed" --> State["✅ hub.setRunState"]
     Segment --> Pre{"preprocessZh 後還有字？"}
     Pre -- "否（只剩標點）" --> Bubble["✅ hub.send chat:sentence（wav 為 null）"]
-    Pre -- "是" --> Translate["translate.translate：中→日＋標籤"]
+    Pre -- "是" --> Muted{"這一輪已有 TTS 逾時？"}
+    Muted -- "是" --> Fallback
+    Muted -- "否" --> Translate["translate.translate：中→日＋標籤"]
     Translate -- "失敗或逾時" --> Fallback["⚠️ wav 為 null、fallback true，泡泡照樣顯示"]
     Translate -- "成功" --> Tts["tts.synthesize：irodori-tts"]
-    Tts -- "失敗或逾時" --> Fallback
+    Tts -- "失敗" --> Fallback
+    Tts -- "逾時" --> Mute["muteAfterTimeout：這一輪後面的句子不再合成"]
+    Mute --> Fallback
     Tts -- "成功" --> Queue[("播放佇列：依 seq 放連續前綴")]
     Fallback --> Queue
     Bubble --> Queue
@@ -43,6 +47,7 @@ flowchart TD
 - 距離上次用到 TTS 超過 `PREWARM_IDLE_MS`（5 分鐘）時，開新一輪會同時呼叫 `tts.warmup`；要排在清掉上一輪（`abortAll`）之後。
 - 卡片（`card:` 圍籬）只進 Renderer，**永不進 TTS**。
 - 逾時：翻譯與 TTS 各 `TRANSLATE_TIMEOUT_MS`／`TTS_TIMEOUT_MS`（8 秒），超過就放棄**那一句**，不放棄整輪。
+- **TTS 逾時一次，這一輪後面的句子就不再合成**（`muteAfterTimeout`，2026-12-18 使用者決定）：合成中與排隊中的後面句子中止，還沒翻譯的也不翻了，全部直接顯示泡泡；已經合成好、在等前面那句的照播；下一輪恢復。只看逾時，HTTP 錯誤與打斷不算。TTS 同時只合成 `TTS_MAX_CONCURRENCY`（2）句，不這樣做的話，TTS 卡死時第 n 句要等 `8 × ⌈n/2⌉` 秒。
 
 - **接話**（`hermes/continuation.ts`，規則見 H 節）：一輪被切斷時算出要帶給下一輪的東西，下一輪的說明走 `instructions`。
 

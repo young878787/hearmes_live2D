@@ -12,6 +12,7 @@
  *
  * 失敗退回（§1.4）：翻譯或 TTS 失敗、逾時時這句**不出聲**，但送一筆 `wav: null` 的
  * `chat:sentence`，泡泡照樣顯示，然後跳下一句。佇列因此不會被失敗的句子卡住。
+ * TTS 只要逾時一次，這一輪後面的句子就都不再合成：逐句等下去，泡泡會一句比一句晚。
  *
  * 這個檔案只做「管線」：所有副作用都從注入的 `sink`（Hub）與 client 出去，
  * 不直接 import electron，所以可以離線單元測試。
@@ -36,7 +37,7 @@ import {
 } from '../hermes/continuation'
 import type { RunTerminalEvent, RunsEvent } from '../hermes/events'
 import type { SessionManager } from '../hermes/session'
-import type { TtsClient } from '../tts/client'
+import { TtsError, type TtsClient } from '../tts/client'
 import type { Translator } from './translator'
 import { preprocessZh } from './preprocess'
 import { createSegmenter, type Segment, type Segmenter } from './segment'
@@ -112,6 +113,10 @@ interface ActiveRun {
   /** 這輪是否已經斷出句子（有文字要講了就不再有過場音）。 */
   spoke: boolean
   controller: AbortController
+  /** 合成中（含排隊）的句子，key 是 seq；前面有一句逾時就中止後面的。 */
+  synths: Map<number, AbortController>
+  /** 這輪有一句 TTS 逾時：後面的句子不再合成，直接顯示泡泡。 */
+  ttsTimedOut: boolean
   /** 處理中與處理完的句子；全部結束才回到 `idle`。 */
   tasks: Array<Promise<void>>
   /** 使用者按了停止：這輪之後不再出聲、不再送文字。 */
@@ -270,6 +275,18 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     }
   }
 
+  /** 這輪已經有 TTS 逾時：這句不合成，直接顯示泡泡。 */
+  function emitMuted(active: ActiveRun, seq: number, text: string): void {
+    emitSentence(active, seq, { text, wav: null, durationMs: 0, fallback: true, reason: '這一輪 TTS 已逾時，不再合成' })
+  }
+
+  /** 有一句 TTS 逾時：這輪後面的句子不再合成，合成中與排隊中的也中止。已經合成好的照播。 */
+  function muteAfterTimeout(active: ActiveRun, seq: number): void {
+    if (!active.ttsTimedOut) log.warn('TTS 逾時，這一輪後面的句子只顯示泡泡', { epoch: active.epoch, seq })
+    active.ttsTimedOut = true
+    for (const [other, synth] of active.synths) if (other > seq) synth.abort()
+  }
+
   /** 一句從斷句到送出語音的完整流程；任何失敗都退回「只顯示泡泡」。 */
   async function processSegment(active: ActiveRun, segment: Segment): Promise<void> {
     const seq = active.seq
@@ -284,6 +301,10 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     const pre = preprocessZh(segment.text)
     if (pre.skippable || translate === null || tts === null) {
       emitSentence(active, seq, { text: segment.text, wav: null, durationMs: 0, fallback: false })
+      return
+    }
+    if (active.ttsTimedOut) {
+      emitMuted(active, seq, segment.text)
       return
     }
 
@@ -301,12 +322,19 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       if (cue !== null) sink.send('app:cue', cue)
       publishStamps(stamps)
 
+      // 翻譯的期間可能有別句逾時。
+      if (active.ttsTimedOut) {
+        emitMuted(active, seq, segment.text)
+        return
+      }
+      const synth = new AbortController()
+      active.synths.set(seq, synth)
       try {
         const speech = await tts.synthesize({
           text: result.ja,
           epoch: active.epoch,
           seq,
-          signal: active.controller.signal
+          signal: AbortSignal.any([active.controller.signal, synth.signal])
         })
         if (!gate.isCurrent(active.epoch)) return
         lastTtsAt = now()
@@ -319,6 +347,12 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
           fallback: false
         })
       } catch (error) {
+        // 被前面逾時的那句中止的，不是自己失敗。
+        if (synth.signal.aborted) {
+          emitMuted(active, seq, segment.text)
+          return
+        }
+        if (error instanceof TtsError && error.kind === 'timeout') muteAfterTimeout(active, seq)
         // TTS 失敗：這句不出聲，泡泡照樣顯示（§1.4 失敗退回）。
         log.warn('TTS 失敗，這句只顯示泡泡', {
           epoch: active.epoch,
@@ -332,6 +366,8 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
           fallback: true,
           reason: errorMessage(error)
         })
+      } finally {
+        active.synths.delete(seq)
       }
     } catch (error) {
       if (!gate.isCurrent(active.epoch)) return
@@ -525,6 +561,8 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       fillerTimer: null,
       spoke: false,
       controller: new AbortController(),
+      synths: new Map(),
+      ttsTimedOut: false,
       tasks: [],
       stopped: false,
       done: false,
