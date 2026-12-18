@@ -309,6 +309,8 @@ export class BubbleTyper {
     }
     const timers = this.timers ?? globalTimers()
     this.startedAtMs = this.now()
+    // 打字動畫的固定節拍，不是等狀態；打完或 stop() 就清掉。
+    // ast-grep-ignore: hl2d-no-set-interval
     this.timer = timers.setInterval(() => this.tick(), BUBBLE_TICK_MS)
   }
 
@@ -477,6 +479,8 @@ export function createSpeechPlayer(options: SpeechPlayerOptions = {}): SpeechPla
 
   const startTick = (): void => {
     if (disposed || timer !== null) return
+    // 嘴型取樣的固定節拍，也是播放看門狗的時鐘；停播就清掉。
+    // ast-grep-ignore: hl2d-no-set-interval
     timer = host.setInterval(sample, tickMs)
   }
 

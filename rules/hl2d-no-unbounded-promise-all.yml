@@ -1,0 +1,28 @@
+id: hl2d-no-unbounded-promise-all
+language: typescript
+severity: error
+message: Promise.all(x.map(…)) 的同時數量跟著資料量走，要有上限（docs/guides/concurrency.md）
+note: |
+  為什麼：清單有多長就同時打多少個請求，會塞爆遠端 GPU 或連線池；TTS 的上限是 TTS_MAX_CONCURRENCY。
+  正確做法：經過有名額控制的 client（例如 src/main/tts/client.ts），或固定列出每一項。
+  數量本來就小又固定（例如本機幾個檔案）時，加有原因的壓制註解。
+files:
+  - "src/**/*.ts"
+ignores:
+  - "tests/**"
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        regex: ^Promise\.(all|allSettled)$
+    - has:
+        field: arguments
+        has:
+          kind: call_expression
+          has:
+            field: function
+            kind: member_expression
+            has:
+              field: property
+              regex: ^map$

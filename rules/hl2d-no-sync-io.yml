@@ -1,0 +1,26 @@
+id: hl2d-no-sync-io
+language: typescript
+severity: error
+message: 不要用同步版的檔案與子程序 API（docs/guides/concurrency.md）
+note: |
+  為什麼：Main 與 utility 都是單一執行緒，同步 IO 期間 SSE、IPC、音訊中繼全部停住。
+  正確做法：用 node:fs/promises 與非同步的子程序 API。
+  只在啟動時跑一次的檔案（src/main/env.ts、src/main/index.ts、src/utility/index.ts）不在此限。
+files:
+  - "src/**/*.ts"
+ignores:
+  - "tests/**"
+  - "src/main/env.ts"
+  - "src/main/index.ts"
+  - "src/utility/index.ts"
+rule:
+  kind: call_expression
+  has:
+    field: function
+    any:
+      - kind: identifier
+        regex: ^\w+Sync$
+      - kind: member_expression
+        has:
+          field: property
+          regex: ^\w+Sync$

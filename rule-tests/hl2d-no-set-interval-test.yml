@@ -1,0 +1,15 @@
+id: hl2d-no-set-interval
+valid:
+  - |
+    const timer = setTimeout(tick, 100)
+  - |
+    clearInterval(timer)
+  - |
+    const host = { setInterval: (handler, ms) => setTimer(handler, ms) }
+invalid:
+  - |
+    const timer = setInterval(() => check(), 100)
+  - |
+    this.timer = timers.setInterval(() => this.tick(), 40)
+  - |
+    globalThis.setInterval(poll, 500)

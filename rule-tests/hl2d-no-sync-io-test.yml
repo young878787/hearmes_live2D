@@ -1,0 +1,19 @@
+id: hl2d-no-sync-io
+valid:
+  - |
+    const text = await readFile(file, 'utf8')
+  - |
+    await access(candidate)
+  - |
+    import { existsSync } from 'node:fs'
+  - |
+    resync(state)
+invalid:
+  - |
+    if (existsSync(candidate)) open(candidate)
+  - |
+    const text = fs.readFileSync(file, 'utf8')
+  - |
+    execFileSync('open', [target])
+  - |
+    child_process.spawnSync('open', [target])

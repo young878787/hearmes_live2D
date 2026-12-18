@@ -57,6 +57,8 @@ export function createFillerLibrary(options: FillerLibraryOptions): FillerLibrar
   async function readAll(): Promise<FillerTrack[]> {
     try {
       const names = (await readdir(options.dir)).filter(isWavFile).sort()
+      // 本機的過場音只有幾個小檔（gen-fillers 產生 5 個），不必設上限。
+      // ast-grep-ignore: hl2d-no-unbounded-promise-all
       tracks = await Promise.all(
         names.map(async (name) => {
           const wav = toArrayBuffer(await readFile(path.join(options.dir, name)))

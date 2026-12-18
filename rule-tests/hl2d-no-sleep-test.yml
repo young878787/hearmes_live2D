@@ -1,0 +1,37 @@
+id: hl2d-no-sleep
+valid:
+  - |
+    const timer = setTimeout(() => finish(new Error('逾時')), 8000)
+  - |
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('逾時')), 8000)
+      video.onloadeddata = () => { clearTimeout(timer); resolve(undefined) }
+    })
+  - |
+    await new Promise((resolve) => server.close(() => resolve()))
+  - |
+    await new Promise((resolve) => {
+      setTimeout(resolve, 8000)
+      signal.addEventListener('abort', resolve)
+    })
+  - |
+    import { setTimer } from './clock'
+invalid:
+  - |
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  - |
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
+  - |
+    await new Promise<void>((resolve) => {
+      setTimeout(() => resolve(), 100)
+    })
+  - |
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+  - |
+    await new Promise(function (resolve) { setTimeout(resolve, 100) })
+  - |
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 100))
+  - |
+    import { setTimeout as sleep } from 'node:timers/promises'
+  - |
+    const sleep = promisify(setTimeout)

@@ -1,0 +1,15 @@
+id: hl2d-no-set-interval
+language: typescript
+severity: error
+message: 新增 setInterval 要寫明為什麼需要固定節拍（docs/guides/concurrency.md）
+note: |
+  為什麼：setInterval 最常被拿來輪詢狀態，會一直佔用 event loop，忘了清掉就變成孤兒任務。
+  正確做法：等狀態改變就用事件或回呼。真的需要固定節拍（取樣、打字動畫）時加有原因的壓制註解，並確保停用時會清掉。
+files:
+  - "src/**/*.ts"
+ignores:
+  - "tests/**"
+rule:
+  any:
+    - pattern: setInterval($$$)
+    - pattern: $HOST.setInterval($$$)

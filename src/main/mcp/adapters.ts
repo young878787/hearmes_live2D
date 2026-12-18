@@ -87,6 +87,8 @@ export function createAppLauncherAdapter(): AppLauncherAdapter {
     },
     async openApp(target) {
       for (const candidate of appPathCandidates(target)) {
+        // 最多查 3 條本機路徑，只在工具被呼叫時跑，不在語音路徑上。
+        // ast-grep-ignore: hl2d-no-sync-io
         if (!existsSync(candidate)) continue
         const error = await shell.openPath(candidate)
         if (error === '') return

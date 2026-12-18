@@ -1,0 +1,19 @@
+id: hl2d-script-fetch-needs-signal
+valid:
+  - |
+    const response = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(8000) })
+  - |
+    const response = await fetch(asset.url, { redirect: 'follow', signal: controller.signal })
+  - |
+    const response = await fetch(url, { signal })
+  - |
+    const response = await fetch(url, init)
+invalid:
+  - |
+    const response = await fetch(url)
+  - |
+    const response = await fetch(url, { redirect: 'follow' })
+  - |
+    const response = await fetch(url, { body: JSON.stringify({ signal: 1 }) })
+  - |
+    const response = await fetch(url, {})

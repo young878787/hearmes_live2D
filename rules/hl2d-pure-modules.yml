@@ -1,0 +1,54 @@
+id: hl2d-pure-modules
+language: typescript
+severity: error
+message: 純邏輯模組不放 async、計時器、IO 與 electron（docs/guides/concurrency.md）
+note: |
+  為什麼：這些檔案只做資料轉換與狀態機，才能離線測試、重跑結果一致；排程與 IO 集中在呼叫它們的那一層。
+  正確做法：把 IO、計時與排程留在呼叫端（例如 src/main/voice/pipeline.ts），結果當參數傳進來；時鐘用注入的。
+  新增純邏輯檔案時加進下面的 files。
+files:
+  - "src/shared/**/*.ts"
+  - "src/main/epoch.ts"
+  - "src/main/hermes/continuation.ts"
+  - "src/main/hermes/dual-track.ts"
+  - "src/main/hermes/emotion.ts"
+  - "src/main/hermes/events.ts"
+  - "src/main/hermes/sse.ts"
+  - "src/main/tts/wav.ts"
+  - "src/main/voice/preprocess.ts"
+  - "src/main/voice/queue.ts"
+  - "src/main/voice/sanitize.ts"
+  - "src/main/voice/segment.ts"
+  - "src/main/voice/tags.ts"
+  - "src/renderer/live2d/cues.ts"
+  - "src/renderer/live2d/fit.ts"
+  - "src/renderer/live2d/hit-test.ts"
+  - "src/renderer/src/transcript.ts"
+  - "src/utility/mel.ts"
+ignores:
+  - "tests/**"
+rule:
+  any:
+    - kind: await_expression
+    - any:
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+        - kind: generator_function
+        - kind: generator_function_declaration
+      regex: ^((public|private|protected|static|override)\s+)*async\b
+    - kind: for_in_statement
+      regex: ^for\s+await\b
+    - kind: new_expression
+      has:
+        field: constructor
+        regex: ^Promise$
+    - kind: call_expression
+      has:
+        field: function
+        regex: ^((globalThis|window)\.)?(setTimeout|setInterval|setImmediate|queueMicrotask|requestAnimationFrame|fetch|import|require)$
+    - kind: import_statement
+      has:
+        field: source
+        regex: ^['"](electron|node:[^'"]+|(fs|net|http|https|child_process)(/[^'"]*)?)['"]$

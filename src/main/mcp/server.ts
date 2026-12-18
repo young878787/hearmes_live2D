@@ -265,6 +265,8 @@ export function createLocalMcpServer(options: LocalMcpServerOptions): LocalMcpSe
       options.approval.cancelAll()
       const entries = [...sessions.values()]
       sessions.clear()
+      // 只在關閉時跑一次，關的是目前連著的 MCP session（本機收尾，失敗由 closeEntry 接住）。
+      // ast-grep-ignore: hl2d-no-unbounded-promise-all
       await Promise.all(entries.map((entry) => closeEntry(entry)))
 
       const server = httpServer
