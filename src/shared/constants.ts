@@ -35,6 +35,9 @@ export const APPROVAL_TIMEOUT_MS = 2 * 60 * 1000
 /** 閒置多久後重新預熱連線（毫秒，§1.7 手段 4）。 */
 export const PREWARM_IDLE_MS = 5 * 60 * 1000
 
+/** 距上次和 Hermes 對話多久就換新的 session（毫秒，使用者 2026-12-18 決定 6 小時）。 */
+export const SESSION_IDLE_MS = 6 * 60 * 60 * 1000
+
 /** R7 的首音延遲門檻（毫秒）。超過不放寬，回報各段耗時由使用者決定。 */
 export const FIRST_AUDIO_BUDGET_MS = 1_500
 

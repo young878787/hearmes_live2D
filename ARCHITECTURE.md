@@ -72,3 +72,4 @@ Renderer：getUserMedia（AEC3）→ AudioWorklet 切 100ms 塊（16k mono float
 - [0007](docs/decisions/0007-japanese-voice-chinese-bubble.md) 日文語音＋中文泡泡管線
 - [0008](docs/decisions/0008-macos-panel-window.md) macOS 寵物視窗建成 panel
 - [0009](docs/decisions/0009-chat-bubble-and-log.md) 累加泡泡＋收合式紀錄，紀錄不存檔
+- [0011](docs/decisions/0011-hermes-session-reuse.md) 沿用同一個 Hermes session，閒置 6 小時才換新

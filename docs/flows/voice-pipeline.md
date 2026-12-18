@@ -11,7 +11,7 @@ flowchart TD
     Send["ipc：app:send-text"] --> Epoch["EpochGate.beginTurn：epoch 進位"]
     Epoch --> Clear["舊 epoch 作廢：清佇列＋hub.send chat:clear"]
     Clear --> User["hub.send chat:user（使用者的話）"]
-    User --> Run["hermes.run：POST /v1/runs ＋ SSE"]
+    User --> Run["hermes.run：POST /v1/runs（帶 session_id）＋ SSE"]
     Run --> Event{"事件型別"}
     Event -- "message.delta／message.interim" --> Split["splitDualTrack：卡片｜口語"]
     Split --> Card["✅ hub.send chat:card"]
@@ -33,6 +33,7 @@ flowchart TD
     Queue --> Sentence["✅ hub.send chat:sentence"]
 ```
 
+- **每輪都帶同一個 `session_id`**，閒置滿 `SESSION_IDLE_MS`（6 小時）或重開 App 才換新；決策見 [0011](../decisions/0011-hermes-session-reuse.md)。
 - **只有第一句廣播給 Renderer 的 `app:latency`**：R7 量的是首音延遲，其餘句子只記 log。
 - 斷句器逐字吃 delta，句末標點（。！？）一定切、停頓標點（，、）只在搶快時切；字數切點**只看切點左邊一字**，避免切斷單字，也保證「逐字餵入＝整段餵入」。
 - 翻譯的 user 訊息帶**已翻譯的前文**（§1.4.1），所以後面的句子知道前面講了什麼。

@@ -26,6 +26,7 @@ import { emotionToCue } from '../hermes/emotion'
 import { splitDualTrack } from '../hermes/dual-track'
 import { HermesError, type RunsClient } from '../hermes/client'
 import type { RunTerminalEvent, RunsEvent } from '../hermes/events'
+import type { SessionManager } from '../hermes/session'
 import type { TtsClient } from '../tts/client'
 import type { Translator } from './translator'
 import { preprocessZh } from './preprocess'
@@ -41,6 +42,8 @@ export interface SpeechSink {
 
 export interface SpeechPipelineOptions {
   hermes: RunsClient
+  /** 對話 session：每輪都帶同一個 id，Hermes 才記得上一句（ADR 0011）。 */
+  session: SessionManager
   /** `null` ＝ 沒設 `TRANSLATE_*`：語音軌停用，中文直接進泡泡。 */
   translate: Translator | null
   /** `null` ＝ TTS 不可用（等同語音軌停用）。 */
@@ -126,7 +129,7 @@ function wantsVoice(mode: AppMode): boolean {
 }
 
 export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipeline {
-  const { hermes, translate, tts, mode, sink, log } = options
+  const { hermes, session, translate, tts, mode, sink, log } = options
   const now = options.now ?? (() => Date.now())
 
   const gate = new EpochGate()
@@ -453,7 +456,8 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     log.info('開始一輪', { epoch, chars: text.length })
 
     try {
-      for await (const event of hermes.run(text, { signal: active.controller.signal })) {
+      const run = hermes.run(text, { sessionId: session.acquire().id, signal: active.controller.signal })
+      for await (const event of run) {
         if (!gate.isCurrent(epoch)) break
         active.runId = hermes.currentRunId()
         await handleEvent(active, event)
@@ -468,6 +472,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       sink.setRunState('error')
     } finally {
       active.done = true
+      session.touch()
       clearFillerTimer(active)
     }
     // 等所有句子送出去才回 idle，否則晚到的情緒 cue 會把它蓋掉。

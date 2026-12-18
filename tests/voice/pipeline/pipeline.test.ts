@@ -1,179 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type {
-  PlaybackStartReport,
-  RendererEventMap,
-  RendererEventName,
-  SentencePayload
-} from '../../src/shared/ipc'
-import { FILLER_COOLDOWN_MS, PREWARM_IDLE_MS } from '../../src/shared/constants'
-import type { Logger } from '../../src/shared/log'
-import type { RunState, TranslateResult } from '../../src/shared/types'
-import type { RunsClient } from '../../src/main/hermes/client'
-import type { RunsEvent } from '../../src/main/hermes/events'
-import type { TtsClient, TtsSynthesisRequest } from '../../src/main/tts/client'
-import type { Translator } from '../../src/main/voice/translator'
-import type { FillerTrack } from '../../src/main/voice/filler'
-import type { SpeechSink } from '../../src/main/voice/pipeline'
-import { createSpeechPipeline } from '../../src/main/voice/pipeline'
-
-// ── 假 Hermes 串流 ────────────────────────────────────────
-
-/** 由測試手動推事件的串流；沒有事件時 `next()` 會掛住，直到 push 或 end。 */
-class FakeStream {
-  private readonly queue: RunsEvent[] = []
-  private pending: ((result: IteratorResult<RunsEvent>) => void) | null = null
-  private finished = false
-
-  push(event: RunsEvent): void {
-    if (this.finished) return
-    const resolve = this.pending
-    this.pending = null
-    if (resolve !== null) resolve({ done: false, value: event })
-    else this.queue.push(event)
-  }
-
-  end(): void {
-    this.finished = true
-    const resolve = this.pending
-    this.pending = null
-    resolve?.({ done: true, value: undefined })
-  }
-
-  [Symbol.asyncIterator](): AsyncIterator<RunsEvent> {
-    const self = this
-    return {
-      next(): Promise<IteratorResult<RunsEvent>> {
-        const item = self.queue.shift()
-        if (item !== undefined) return Promise.resolve({ done: false, value: item })
-        if (self.finished) return Promise.resolve({ done: true, value: undefined })
-        return new Promise((resolve) => {
-          self.pending = resolve
-        })
-      }
-    }
-  }
-}
-
-interface FakeHermes {
-  client: RunsClient
-  /** 每次 `run()` 一條；`streams[0]` 是第一輪。 */
-  streams: FakeStream[]
-  stopCalls: string[]
-  approveCalls: Array<{ runId: string; requestId: string; choice: string }>
-}
-
-function createFakeHermes(): FakeHermes {
-  const streams: FakeStream[] = []
-  const stopCalls: string[] = []
-  const approveCalls: Array<{ runId: string; requestId: string; choice: string }> = []
-  const client = {
-    currentRunId: () => 'run-1',
-    stop: async (runId: string) => {
-      stopCalls.push(runId)
-    },
-    approve: async (runId: string, requestId: string, choice: string) => {
-      approveCalls.push({ runId, requestId, choice })
-    },
-    run: async function* (): AsyncGenerator<RunsEvent> {
-      const stream = new FakeStream()
-      streams.push(stream)
-      yield* stream
-    }
-  } as unknown as RunsClient
-  return { client, streams, stopCalls, approveCalls }
-}
-
-function delta(text: string): RunsEvent {
-  return { type: 'message.delta', runId: 'run-1', seq: null, timestamp: null, raw: {}, text }
-}
-
-// ── 其他假物件 ────────────────────────────────────────────
-
-interface Recorded {
-  events: Array<{ event: RendererEventName; payload: unknown }>
-  states: RunState[]
-}
-
-function createSink(): Recorded & SpeechSink {
-  const events: Recorded['events'] = []
-  const states: RunState[] = []
-  function send<K extends RendererEventName>(event: K, payload: RendererEventMap[K]): void {
-    events.push({ event, payload })
-  }
-  return { events, states, send, setRunState: (state) => states.push(state) }
-}
-
-function pick<T extends RendererEventName>(sink: Recorded, name: T): Array<RendererEventMap[T]> {
-  return sink.events.filter((item) => item.event === name).map((item) => item.payload as RendererEventMap[T])
-}
-
-const silentLogger: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined }
-
-function wavOf(seq: number): ArrayBuffer {
-  return new ArrayBuffer(4 + seq)
-}
-
-type TranslateStub = (zh: string) => TranslateResult | Promise<TranslateResult>
-type SynthesizeStub = (
-  request: TtsSynthesisRequest
-) => { wav: ArrayBuffer; durationMs: number } | Promise<{ wav: ArrayBuffer; durationMs: number }>
-
-function createTranslator(stub: TranslateStub | undefined): Translator {
-  return {
-    translate: async (sentence: string) => {
-      if (stub === undefined) return { ja: `［cheerful］${sentence}`, emotion: null, elapsedMs: 1 }
-      return stub(sentence)
-    }
-  }
-}
-
-function createTts(stub: SynthesizeStub | undefined): TtsClient {
-  return {
-    synthesize: async (request: TtsSynthesisRequest | string) => {
-      const normalized: TtsSynthesisRequest = typeof request === 'string' ? { text: request } : request
-      if (stub !== undefined) return { ...(await stub(normalized)), elapsedMs: 1 }
-      return { wav: wavOf(normalized.seq ?? 0), durationMs: 100, elapsedMs: 1 }
-    },
-    warmup: async () => ({ ok: true, detail: 'stub', elapsedMs: 1 }),
-    abortAll: () => undefined
-  }
-}
-
-interface HarnessOptions {
-  translate?: TranslateStub
-  synthesize?: SynthesizeStub
-  mode?: () => 'full' | 'visual' | 'voice' | 'muted'
-  /** false ＝ 沒設 `TRANSLATE_*`（語音軌停用）。 */
-  translateEnabled?: boolean
-  fillers?: { load: () => Promise<FillerTrack[]>; pick: () => FillerTrack | null; size: number }
-  now?: () => number
-}
-
-function createHarness(options: HarnessOptions = {}) {
-  const hermes = createFakeHermes()
-  const sink = createSink()
-  const translateEnabled = options.translateEnabled ?? true
-  const pipeline = createSpeechPipeline({
-    hermes: hermes.client,
-    translate: translateEnabled ? createTranslator(options.translate) : null,
-    tts: createTts(options.synthesize),
-    mode: options.mode ?? (() => 'full'),
-    sink,
-    log: silentLogger,
-    fillers: options.fillers,
-    now: options.now
-  })
-  return { pipeline, sink, hermes }
-}
-
-/** 等微任務跑完（假的 translate／tts 都是立即 resolve 的 promise）。 */
-async function flush(times = 10): Promise<void> {
-  for (let i = 0; i < times; i += 1) await Promise.resolve()
-}
-
-function sentences(sink: Recorded): SentencePayload[] {
-  return pick(sink, 'chat:sentence')
-}
+import type { PlaybackStartReport } from '../../../src/shared/ipc'
+import { FILLER_COOLDOWN_MS, PREWARM_IDLE_MS } from '../../../src/shared/constants'
+import type { RunsEvent } from '../../../src/main/hermes/events'
+import { createSessionManager } from '../../../src/main/hermes/session'
+import type { FillerTrack } from '../../../src/main/voice/filler'
+import { createSpeechPipeline } from '../../../src/main/voice/pipeline'
+import {
+  createFakeHermes,
+  createHarness,
+  createSink,
+  createTranslator,
+  createTts,
+  delta,
+  flush,
+  pick,
+  sentences,
+  silentLogger,
+  wavOf
+} from './fakes'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -615,6 +459,7 @@ describe('語音管線：idle、預熱與停止', () => {
     const warmup = vi.fn(async () => ({ ok: true, detail: '', elapsedMs: 0 }))
     const pipeline = createSpeechPipeline({
       hermes: hermes.client,
+      session: createSessionManager({ log: silentLogger }),
       translate: createTranslator(undefined),
       tts: { ...createTts(undefined), warmup },
       mode: () => 'full',

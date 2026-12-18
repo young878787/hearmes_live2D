@@ -23,6 +23,7 @@ import { installSecurity, installPermissionHandler } from './security'
 import { createTray } from './tray'
 import { createMainWindow } from './window'
 import { createRunsClient } from './hermes/client'
+import { createSessionManager } from './hermes/session'
 import { createTtsClient } from './tts/client'
 import { FILLER_DIR, createFillerLibrary } from './voice/filler'
 import { createSpeechPipeline } from './voice/pipeline'
@@ -135,6 +136,7 @@ function start(): void {
     config.translate !== null && prompt !== null ? createTranslator(config.translate, { systemPrompt: prompt }) : null
   const speech = createSpeechPipeline({
     hermes,
+    session: createSessionManager({ log: replyLog }),
     translate,
     tts,
     mode: () => hub.mode,

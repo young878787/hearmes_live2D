@@ -19,6 +19,7 @@
 - 過場音等上一條播完才排下一條。
 - 翻譯提示詞在 `prompts/zh-to-ja-voice.md`，依 `voice-tags.md`；改完跑 `npm run eval:translate`。
 - 管線數值的正本在 `src/shared/constants.ts`。
+- 每輪都帶同一個 Hermes session id；只在重開 App 或閒置滿 6 小時換新（`src/main/hermes/session.ts`）。（[0011](../decisions/0011-hermes-session-reuse.md)）
 
 ## Log
 
