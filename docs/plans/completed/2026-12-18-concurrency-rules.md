@@ -1,6 +1,6 @@
 # 併發與排程規則：盤點現況並固化成 lint、測試與守則
 
-狀態：**進行中**（S1～S6 已完成，R1、R2 等遠端連線，H1 等使用者判斷，見 §6）。使用者 2026-12-18 確認：§3 的 Q1～Q4 全部照建議，在目前分支 `feat/turn-split-while-speaking` 上做；同日通知開工。來源：[併發手冊](../../archive/2026-12-18-concurrency-handbook.md)（原 `docs/ai-2.md`，下稱「手冊」）。
+狀態：**已結案（2026-12-18）**：S1～S6 完成，使用者指示結案（R1、R2、H1 由使用者之後測，結案時尚未驗證，見 §6），決策見 [ADR 0012](../../decisions/0012-concurrency-rules.md)。使用者 2026-12-18 確認：§3 的 Q1～Q4 全部照建議，在目前分支 `feat/turn-split-while-speaking` 上做；同日通知開工。來源：[併發手冊](../../archive/2026-12-18-concurrency-handbook.md)（原 `docs/ai-2.md`，下稱「手冊」）。
 
 ## 0. 盤點結果
 

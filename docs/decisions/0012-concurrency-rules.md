@@ -2,7 +2,7 @@
 
 - 狀態：採用（修改 [0002](0002-project-ast-grep-rules.md) 第 2 條、[0007](0007-japanese-voice-chinese-bubble.md) 第 3 條）
 - 日期：2026-12-18
-- 來源：[計畫書](../plans/active/2026-12-18-concurrency-rules.md) §0～§3；使用者 2026-12-18 的決定（Q1～Q4）
+- 來源：[計畫書](../plans/completed/2026-12-18-concurrency-rules.md) §0～§3；使用者 2026-12-18 的決定（Q1～Q4）
 
 ## 背景
 
