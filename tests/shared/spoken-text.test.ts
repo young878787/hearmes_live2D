@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasWords, needsSpace } from '../../src/shared/spoken-text'
+import { hasWords, joinSpoken, needsSpace } from '../../src/shared/spoken-text'
 
 describe('needsSpace', () => {
   it('兩側都是中文就不補空白', () => {
@@ -15,6 +15,12 @@ describe('needsSpace', () => {
   it('任一邊是空字串就不補', () => {
     expect(needsSpace('', '文字')).toBe(false)
     expect(needsSpace('文字', '')).toBe(false)
+  })
+})
+
+describe('joinSpoken', () => {
+  it('中文直接相連，碰到英數補空白，空的段略過', () => {
+    expect(joinSpoken(['幫我開', '', 'GitHub', '好嗎'])).toBe('幫我開 GitHub 好嗎')
   })
 })
 

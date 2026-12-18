@@ -20,11 +20,20 @@
 import { FIRST_AUDIO_BUDGET_MS, FILLER_COOLDOWN_MS, FILLER_IDLE_MS, PREWARM_IDLE_MS } from '@shared/constants'
 import type { PlaybackStartReport, RendererEventMap, RendererEventName, SentencePayload } from '@shared/ipc'
 import type { Logger } from '@shared/log'
-import type { AppMode, LatencyStamps, RunState } from '@shared/types'
+import type { AppMode, LatencyStamps, RunState, VisualCard } from '@shared/types'
 import { EpochGate } from '../epoch'
 import { emotionToCue } from '../hermes/emotion'
 import { splitDualTrack } from '../hermes/dual-track'
 import { HermesError, type RunsClient } from '../hermes/client'
+import {
+  applyCarry,
+  carryFrom,
+  completeTool,
+  startTool,
+  type Carry,
+  type InputSource,
+  type TurnProgress
+} from '../hermes/continuation'
 import type { RunTerminalEvent, RunsEvent } from '../hermes/events'
 import type { SessionManager } from '../hermes/session'
 import type { TtsClient } from '../tts/client'
@@ -59,8 +68,11 @@ export interface SpeechPipelineOptions {
 }
 
 export interface SpeechPipeline {
-  /** 送出一輪文字，並把事件串流接到 Renderer。回傳時該輪已結束（或失敗）。 */
-  sendText(text: string): Promise<void>
+  /**
+   * 送出一輪文字，並把事件串流接到 Renderer。回傳時該輪已結束（或失敗）。
+   * 語音輸入會併上「還沒出聲就被接話」的前段（`hermes/continuation.ts`）。
+   */
+  sendText(text: string, source?: InputSource): Promise<void>
   /** 使用者按停止：立刻停聲；run 還在跑就進 `stopping`、請遠端停，等 `run.cancelled` 收尾。 */
   stop(): Promise<void>
   /** Barge-in（§2.2）：epoch+1、清播放、abort TTS、請遠端停、切 `listening`。 */
@@ -102,6 +114,8 @@ interface ActiveRun {
   done: boolean
   /** 這輪目前的 run id（`stop()` 要用）。 */
   runId: string | null
+  /** 講到哪、聽到哪；被切斷時用來決定下一輪要帶什麼。 */
+  progress: TurnProgress
 }
 
 /** 待回答的 Hermes 核准要求。 */
@@ -143,6 +157,8 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
   let lastTtsAt = now()
   /** 過場音冷卻到什麼時候；跨輪共用，播過一條後要安靜 FILLER_COOLDOWN_MS 才能再播。 */
   let fillerReadyAt = 0
+  /** 上一輪被切斷時留給下一輪的東西；只用一次。 */
+  let carry: Carry | null = null
 
   function voiceEnabled(): boolean {
     return translate !== null && tts !== null && wantsVoice(mode())
@@ -198,6 +214,8 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
   function reportPlayback(report: PlaybackStartReport): void {
     const active = current
     if (active === null || report.epoch !== active.epoch) return
+    const line = active.progress.lines.find((item) => item.seq === report.seq)
+    if (line !== undefined) line.startedAtMs ??= report.startedAtMs
     const stamps = active.stamps.get(report.seq)
     // 同一句只認第一次回報；重送忽略。
     if (stamps === undefined || stamps.playedMs !== undefined) return
@@ -226,6 +244,13 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     if (!gate.isCurrent(active.epoch) || active.stopped) return
     for (const ready of queue.push({ epoch: active.epoch, seq, ...payload })) {
       sink.send('chat:sentence', ready)
+      const { lines } = active.progress
+      if (ready.wav !== null) {
+        lines.push({ seq: ready.seq, text: ready.text, durationMs: ready.durationMs, startedAtMs: null })
+      } else if (lines.length === 0) {
+        // 前面沒有排隊中的語音，Renderer 收到就顯示。
+        active.progress.shown = true
+      }
     }
   }
 
@@ -312,6 +337,11 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     active.tasks.push(processSegment(active, segment))
   }
 
+  function sendCards(active: ActiveRun, cards: VisualCard[]): void {
+    for (const card of cards) sink.send('chat:card', card)
+    if (cards.length > 0) active.progress.shown = true
+  }
+
   // ── Hermes 事件 ──────────────────────────────────────────
 
   function handleSpoken(active: ActiveRun, text: string): void {
@@ -319,6 +349,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     // 沒有語音管線（沒設 TRANSLATE_*、或模式是僅角色／靜音）：中文直接進泡泡。
     if (!voiceEnabled()) {
       sink.send('chat:delta', { epoch: active.epoch, seq: 0, text })
+      if (text.trim().length > 0) active.progress.shown = true
       return
     }
     for (const segment of active.segmenter.push(text)) queueSegment(active, segment)
@@ -331,7 +362,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
         if (active.firstDeltaMs === null) active.firstDeltaMs = now() - active.startedAt
         const split = splitDualTrack(active.pending + event.text)
         active.pending = split.pending
-        for (const card of split.cards) sink.send('chat:card', card)
+        sendCards(active, split.cards)
         handleSpoken(active, split.spoken)
         return
       }
@@ -341,19 +372,21 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
         if (event.alreadyStreamed) return
         const split = splitDualTrack(active.pending + event.text)
         active.pending = split.pending
-        for (const card of split.cards) sink.send('chat:card', card)
+        sendCards(active, split.cards)
         handleSpoken(active, split.spoken)
         return
       }
       case 'tool.started': {
         const event = known<'tool.started'>(raw)
         log.info('工具開始', { epoch: active.epoch, tool: event.tool })
+        startTool(active.progress.tools, event)
         sink.send('app:cue', 'focus')
         return
       }
       case 'tool.completed': {
         const event = known<'tool.completed'>(raw)
         log.info('工具結束', { epoch: active.epoch, tool: event.tool, error: event.error })
+        completeTool(active.progress.tools, event)
         return
       }
       case 'approval.request': {
@@ -411,20 +444,31 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     teardown(active)
   }
 
+  /** 一輪結束或被切斷：留下要帶給下一輪的東西。 */
+  function retire(active: ActiveRun): void {
+    carry = carryFrom(active.progress, now())
+    current = null
+  }
+
   /** 把上一輪作廢：清掉在途請求、播放佇列與泡泡，並告訴 Renderer 這是新的一輪。 */
   function cancelCurrent(nextEpoch: number): void {
     const active = current
     if (active === null) return
-    current = null
+    retire(active)
     abortActive(active)
     queue.clear()
     sink.send('chat:clear', { epoch: nextEpoch })
   }
 
-  async function sendText(text: string): Promise<void> {
+  async function sendText(input: string, source: InputSource = 'text'): Promise<void> {
     // 先讓 epoch 進位，上一輪的封包立刻失效，再清它的資源。
     const epoch = gate.beginTurn()
     cancelCurrent(epoch)
+
+    const { id: sessionId, renewed } = session.acquire()
+    // 換了 session 就沒有那段歷史，說明會對不上。
+    const { text, tools, heard, instructions } = applyCarry(input, source, renewed ? null : carry)
+    carry = null
 
     const active: ActiveRun = {
       epoch,
@@ -441,7 +485,8 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       tasks: [],
       stopped: false,
       done: false,
-      runId: null
+      runId: null,
+      progress: { text, source, tools, lines: [], shown: false, settled: false, stoppedAtMs: null, heard }
     }
     current = active
     // 排在 chat:clear 之後：Renderer 先收掉上一輪，再開這一輪的泡泡與紀錄。
@@ -453,10 +498,16 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       void tts?.warmup()
     }
     armFillerTimer(active)
-    log.info('開始一輪', { epoch, chars: text.length })
+    log.info('開始一輪', {
+      epoch,
+      source,
+      chars: text.length,
+      mergedChars: text.length - input.length,
+      heardSentences: heard?.length ?? null
+    })
 
     try {
-      const run = hermes.run(text, { sessionId: session.acquire().id, signal: active.controller.signal })
+      const run = hermes.run(text, { sessionId, instructions, signal: active.controller.signal })
       for await (const event of run) {
         if (!gate.isCurrent(epoch)) break
         active.runId = hermes.currentRunId()
@@ -477,6 +528,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     }
     // 等所有句子送出去才回 idle，否則晚到的情緒 cue 會把它蓋掉。
     await Promise.all(active.tasks)
+    active.progress.settled = true
     if (gate.isCurrent(epoch)) sink.send('app:cue', 'idle')
   }
 
@@ -485,6 +537,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     if (active === null) return
     // 先讓這一輪安靜下來：停掉合成、清佇列，Renderer 收到 chat:clear 就停播。
     active.stopped = true
+    active.progress.stoppedAtMs ??= now()
     clearFillerTimer(active)
     tts?.abortAll()
     queue.clear()
@@ -510,7 +563,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     const epoch = gate.interrupt()
     abortActive(active)
     queue.clear()
-    current = null
+    retire(active)
     // 這一輪的串流不會再處理終止事件，狀態要在這裡收掉。
     sink.setRunState('idle')
     sink.send('chat:clear', { epoch })

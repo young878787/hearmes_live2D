@@ -23,7 +23,7 @@
 import { utilityProcess, type UtilityProcess } from 'electron'
 import { MODELS_ROOT_ENV } from '@shared/constants'
 import type { Logger } from '@shared/log'
-import { hasWords, needsSpace } from '@shared/spoken-text'
+import { hasWords, joinSpoken } from '@shared/spoken-text'
 import type { AppMode } from '@shared/types'
 import { isOutboundMessage, readPcmChunk } from '@shared/utility-protocol'
 import type { OutboundMessage, TurnEndReason, UtilityReadiness } from '@shared/utility-protocol'
@@ -59,7 +59,7 @@ export class TurnTranscript {
 
   /** 目前整輪的文字（含未定稿的尾巴）。 */
   preview(): string {
-    return this.join([...this.settled, ...(this.partial.length > 0 ? [this.partial] : [])])
+    return joinSpoken([...this.settled, this.partial])
   }
 
   /** 結算整輪：回傳文字並清空；什麼都沒有就回 `null`。 */
@@ -72,16 +72,6 @@ export class TurnTranscript {
   reset(): void {
     this.settled = []
     this.partial = ''
-  }
-
-  private join(parts: string[]): string {
-    let out = ''
-    for (const part of parts) {
-      if (part.length === 0) continue
-      if (out.length > 0 && needsSpace(out, part)) out += ' '
-      out += part
-    }
-    return out.trim()
   }
 }
 

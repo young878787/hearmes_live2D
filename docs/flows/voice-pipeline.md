@@ -42,6 +42,8 @@ flowchart TD
 - 卡片（`card:` 圍籬）只進 Renderer，**永不進 TTS**。
 - 逾時：翻譯與 TTS 各 `TRANSLATE_TIMEOUT_MS`／`TTS_TIMEOUT_MS`（8 秒），超過就放棄**那一句**，不放棄整輪。
 
+- **接話**（`hermes/continuation.ts`，規則見 H 節）：一輪被切斷時算出要帶給下一輪的東西，下一輪的說明走 `instructions`。
+
 ## F. 播放順序與打斷
 
 階段：Main 的佇列純邏輯＋Renderer 的播放（跨行程）。
@@ -120,3 +122,24 @@ flowchart TD
 - 缺模型不炸：utility 載不到 VAD／ASR／Smart Turn 時發 `error`（`fatal: false`），Main 轉成 `app:error`，其他階段照常降級運行。
 - `app:asr` 顯示在底部輸入框（`renderer/src/panel.ts`），邊講邊出字；使用者打到一半的字不會被蓋掉。
 - 輸入框按 Enter 走 `app:send-text`（中文輸入法選字中的 Enter 不送）；停止按鈕走 `app:stop`，回應中或語音播放中才顯示。
+
+## H. 一輪被切斷後，下一輪帶什麼
+
+階段：Main 的純邏輯（`src/main/hermes/continuation.ts`）。
+
+```mermaid
+flowchart TD
+    Cut["打斷／停止／被新的一輪取代"] --> Finished{"整段都播完了？"}
+    Finished -- "是" --> None["⏭️ 不帶任何說明"]
+    Finished -- "否" --> Voiced{"已出聲？"}
+    Voiced -- "是" --> Heard["✅ instructions：使用者只聽到哪幾句"]
+    Voiced -- "否" --> Merge{"前後都是語音，而且沒按停止？"}
+    Merge -- "是" --> Join["✅ 文字＝前段＋後段；instructions：同一個要求＋工具狀態"]
+    Merge -- "否" --> Only["⏭️ 只送新的文字"]
+```
+
+- **已出聲**：Renderer 回報開始播放本輪任一句，或畫面上已顯示沒有聲音的回覆（過場音不算；已送出但還沒開始播的也不算）。
+- **播完**：串流結束、每句都處理完，而且最後一句的開始時間＋音長已過。按停止鈕時以按下的時間為準。
+- 聽到的句子以「開始播放」為準，最後一句標「可能沒聽完」；只帶一次。帶著說明的那一輪還沒出聲又被切斷時，說明往後帶。
+- 工具狀態：`tool.started` 記為結果不明，`tool.completed` 依 `error` 改成成功或失敗，附 Hermes 給的參數預覽。
+- session 換新時不帶（新的 session 沒有那段歷史）。

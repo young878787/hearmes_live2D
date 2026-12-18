@@ -19,6 +19,16 @@ export function needsSpace(before: string, after: string): boolean {
   return WORD_CHAR.test(head) || WORD_CHAR.test(tail)
 }
 
+/** 把分段的文字串成一句；空的段略過。 */
+export function joinSpoken(parts: readonly string[]): string {
+  let out = ''
+  for (const part of parts) {
+    if (needsSpace(out, part)) out += ' '
+    out += part
+  }
+  return out.trim()
+}
+
 /** 有沒有語氣詞以外的字；「嗯」「啊」或辨識不出字都是 false。 */
 export function hasWords(text: string): boolean {
   return !ONLY_INTERJECTIONS.test(text)
