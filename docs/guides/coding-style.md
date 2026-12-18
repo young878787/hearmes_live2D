@@ -20,6 +20,11 @@
 - 翻譯提示詞在 `prompts/zh-to-ja-voice.md`，依 `voice-tags.md`；改完跑 `npm run eval:translate`。
 - 管線數值的正本在 `src/shared/constants.ts`。
 
+## Log
+
+- 用 `@shared/log` 的 `createLogger(scope)`；Main 會同時寫進 `logs/<分類>/YYYY-MM-DD.log`（`src/main/logfile.ts`，保留 14 天、不進版控）。scope 是 `voice`／`reply`／`playback` 時進同名資料夾，其他進 `system/`；WARN、ERROR 另外收一份到 `error/`。
+- 只記事件、字數、耗時與工具名稱；**不記對話內容、工具參數與金鑰**。
+
 ## 介面行為（使用者決定）
 
 - 輸入框常駐；語音辨識結果顯示在框裡，不覆蓋使用者打到一半的字。

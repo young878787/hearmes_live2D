@@ -38,6 +38,9 @@ export const PREWARM_IDLE_MS = 5 * 60 * 1000
 /** R7 的首音延遲門檻（毫秒）。超過不放寬，回報各段耗時由使用者決定。 */
 export const FIRST_AUDIO_BUDGET_MS = 1_500
 
+/** log 檔保留幾天；啟動時刪掉更舊的（`src/main/logfile.ts`）。 */
+export const LOG_RETENTION_DAYS = 14
+
 /** 翻譯時帶進 user 訊息的前文句數上限（§1.4.1）。 */
 export const TRANSLATE_CONTEXT_SENTENCES = 3
 

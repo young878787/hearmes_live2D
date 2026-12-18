@@ -91,6 +91,7 @@ function createHarness(mode: AppMode = 'full') {
     scriptPath: '/tmp/out/main/utility.js',
     modelsRoot: '/tmp/models',
     log: silentLog,
+    systemLog: silentLog,
     hub,
     mode: () => mode,
     onSubmit: (text) => {

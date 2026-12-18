@@ -103,7 +103,10 @@ export interface UtilityBridgeOptions {
   scriptPath: string
   /** 模型根目錄的絕對路徑；用 `HERMES_MODELS_ROOT` 傳給子程序（只有路徑，不是機密）。 */
   modelsRoot: string
+  /** 輪次事件（開口、探測、打斷、結算、效能）。 */
   log: Logger
+  /** 語音引擎的起停與模型載入。 */
+  systemLog: Logger
   /** 事件出口。 */
   hub: Hub
   /** 一輪講完且文字可用時整輪送出（已串好）；通常接 `speech.sendText()`。 */
@@ -157,7 +160,7 @@ function describeReadiness(readiness: UtilityReadiness): Record<string, unknown>
 }
 
 export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridge {
-  const { log, hub, scriptPath, modelsRoot, mode } = options
+  const { log, systemLog, hub, scriptPath, modelsRoot, mode } = options
   const transcript = new TurnTranscript()
 
   let child: UtilityProcess | null = null
@@ -173,11 +176,11 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
 
     switch (message.type) {
       case 'ready':
-        log.info('語音引擎就緒', describeReadiness(message.readiness))
+        systemLog.info('語音引擎就緒', describeReadiness(message.readiness))
         return
 
       case 'error':
-        log[message.fatal ? 'error' : 'warn'](`語音引擎（${message.stage}）：${message.message}`)
+        systemLog[message.fatal ? 'error' : 'warn'](`語音引擎（${message.stage}）：${message.message}`)
         hub.send('app:error', { message: `語音引擎（${message.stage}）：${message.message}` })
         return
 
@@ -256,7 +259,7 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
     if (child === null) return
     child = null
     transcript.reset()
-    log.error('語音引擎結束', { code })
+    systemLog.error('語音引擎結束', { code })
     hub.send('app:error', { message: `語音引擎結束（代碼 ${code}）` })
   }
 
@@ -280,12 +283,12 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
       // （沒有 Node `child_process`／`MessagePortMain` 的 `{ data }` 包裹），所以不能再拆一層。
       forked.on('message', (message: unknown) => handleMessage(message))
       forked.on('error', (type: string, location: string) => {
-        log.error('語音引擎致命錯誤', { type, location })
+        systemLog.error('語音引擎致命錯誤', { type, location })
         hub.send('app:error', { message: `語音引擎當掉：${type}` })
       })
       forked.on('exit', (code: number) => onExit(code))
       child = forked
-      log.info('已起語音引擎', { scriptPath, modelsRoot })
+      systemLog.info('已起語音引擎', { scriptPath, modelsRoot })
     },
 
     feed(samples: Float32Array): void {
@@ -324,7 +327,7 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
       try {
         target.kill()
       } catch (error) {
-        log.warn('關閉語音引擎失敗', { message: errorMessage(error) })
+        systemLog.warn('關閉語音引擎失敗', { message: errorMessage(error) })
       }
     }
   }

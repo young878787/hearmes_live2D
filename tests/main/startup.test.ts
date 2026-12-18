@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const fakes = vi.hoisted(() => ({
   warmup: vi.fn(async () => ({ ok: true, detail: '', elapsedMs: 0 })),
   health: vi.fn(async () => ({ ok: true, detail: '' })),
-  registerIpc: vi.fn()
+  registerIpc: vi.fn(),
+  writeLog: vi.fn(),
+  pruneLogs: vi.fn(async () => undefined)
 }))
 
 vi.mock('electron', () => ({
@@ -19,10 +21,14 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/assets', () => ({
   registerAssetScheme: vi.fn(),
   registerAssetProtocol: vi.fn(),
+  projectRootFromMainDir: () => '/repo',
   resolveResourcePath: (...parts: string[]) => parts.join('/')
 }))
 vi.mock('../../src/main/env', () => ({
   loadConfig: () => ({ hermes: {}, tts: {}, translate: {}, mcp: {}, local: {} })
+}))
+vi.mock('../../src/main/logfile', () => ({
+  createLogFile: () => ({ write: fakes.writeLog, prune: fakes.pruneLogs, flush: async () => undefined })
 }))
 vi.mock('../../src/main/hub', () => ({
   Hub: class {
@@ -69,5 +75,10 @@ describe('Main 啟動接線', () => {
 
   it('啟動時檢查 Hermes /health（S3）', () => {
     expect(fakes.health).toHaveBeenCalled()
+  })
+
+  it('啟動時清掉過期的 log，之後的 log 都會落檔', () => {
+    expect(fakes.pruneLogs).toHaveBeenCalledTimes(1)
+    expect(fakes.writeLog).toHaveBeenCalledWith(expect.objectContaining({ scope: 'main', message: 'TTS 預熱' }))
   })
 })

@@ -9,11 +9,12 @@ import path from 'node:path'
 import process from 'node:process'
 import type { AppConfig } from '@shared/env-schema'
 import type { McpStatus } from '@shared/ipc'
-import { createLogger } from '@shared/log'
-import { registerAssetProtocol, registerAssetScheme, resolveResourcePath } from './assets'
+import { createLogger, setLogSink } from '@shared/log'
+import { projectRootFromMainDir, registerAssetProtocol, registerAssetScheme, resolveResourcePath } from './assets'
 import { loadConfig } from './env'
 import { Hub } from './hub'
 import { registerIpc } from './ipc'
+import { createLogFile } from './logfile'
 import { createApprovalGate } from './mcp/approval'
 import { createElectronAdapters } from './mcp/adapters'
 import { createCaptureBridge, enableDisplayMediaAutoGrant } from './mcp/capture'
@@ -29,6 +30,15 @@ import { createTranslator } from './voice/translator'
 import { createUtilityBridge } from './voice/utility-bridge'
 
 const log = createLogger('main')
+/** 收音側（開口、探測、打斷、輪次結算、語音效能）→ `logs/voice/`。 */
+const voiceLog = createLogger('voice')
+/** 回覆側（一輪的開始與結束、翻譯、TTS、工具、首音延遲）→ `logs/reply/`。 */
+const replyLog = createLogger('reply')
+
+/** 打包後專案目錄唯讀，改放 userData（同 `.env` 的位置規則，見 `env.ts`）。 */
+const logFile = createLogFile({
+  dir: path.join(app.isPackaged ? app.getPath('userData') : projectRootFromMainDir(__dirname), 'logs')
+})
 
 /** 翻譯提示詞（相對資產根目錄）。缺檔時語音軌停用，不擋啟動。 */
 const TRANSLATE_PROMPT_PATH = ['prompts', 'zh-to-ja-voice.md']
@@ -36,7 +46,8 @@ const TRANSLATE_PROMPT_PATH = ['prompts', 'zh-to-ja-voice.md']
 function fail(message: string): void {
   log.error(message)
   dialog.showErrorBox('Hermes Live2D 啟動失敗', message)
-  app.exit(1)
+  // app.exit 不等非同步工作，先讓這筆錯誤落檔。
+  void logFile.flush().finally(() => app.exit(1))
 }
 
 function errorMessage(error: unknown): string {
@@ -61,6 +72,8 @@ function loadTranslatePrompt(): string | null {
 }
 
 function start(): void {
+  void logFile.prune()
+
   let config: AppConfig
   try {
     config = loadConfig()
@@ -126,7 +139,7 @@ function start(): void {
     tts,
     mode: () => hub.mode,
     sink: hub,
-    log,
+    log: replyLog,
     fillers: createFillerLibrary({ dir: resolveResourcePath('assets', FILLER_DIR), log })
   })
 
@@ -135,7 +148,8 @@ function start(): void {
   const voice = createUtilityBridge({
     scriptPath: path.join(__dirname, 'utility.js'),
     modelsRoot: resolveResourcePath('models'),
-    log,
+    log: voiceLog,
+    systemLog: log,
     hub,
     mode: () => hub.mode,
     onSubmit: (text) => {
@@ -201,6 +215,8 @@ function start(): void {
     }
   })
 }
+
+setLogSink(logFile.write)
 
 // 自訂協定的 privileges 一定要在 ready 之前登記。
 registerAssetScheme()
