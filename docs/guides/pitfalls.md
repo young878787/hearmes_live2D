@@ -20,6 +20,10 @@
 | `85e5b17` | 第二句起再也辨識不到字 | `finish()` 沒復位 `finalizing` | [`tests/utility/asr.test.ts`](../../tests/utility/asr.test.ts) |
 | `f31f5b6` | 翻譯 100% 失敗（回應沒有內容） | 推理模型把 `max_tokens` 花在推理，`content` 為 null | [`tests/voice/translator.test.ts`](../../tests/voice/translator.test.ts) |
 | `09c389c` | 只看到裙襬 | 用 `scale = 1`（模型原始像素）沒有初始取景 | [`tests/live2d/fit.test.ts`](../../tests/live2d/fit.test.ts) |
+| `d7bc496` | 長句講到一半就被送出，切成好幾輪 | 靜音起點只在開口與 VAD 出段時更新（例 13） | [`tests/utility/smart-turn.test.ts`](../../tests/utility/smart-turn.test.ts) |
+| `9b6a556` | 之前的字黏在下一句前面 | ASR 聽得到 VAD 不認的聲音，沒有段可以收尾（例 14） | [`tests/utility/pipeline.test.ts`](../../tests/utility/pipeline.test.ts) |
+| `68f9343` | 某一句卡住後再也沒有聲音 | 播放器只靠 `onended` 前進 | [`tests/audio/playback.test.ts`](../../tests/audio/playback.test.ts) |
+| `e204d19` | 打斷後遠端 run 停不掉、佔住名額 | 打斷中止了 `POST /v1/runs`，拿不到 `run_id` | [`tests/voice/pipeline/remote-stop.test.ts`](../../tests/voice/pipeline/remote-stop.test.ts) |
 | （資產） | 模型算繪到一半拋 `reading '0'` | Cubism Core 6.x 與引擎不相容 | — |
 
 ## 錯誤寫法 → 正確寫法
