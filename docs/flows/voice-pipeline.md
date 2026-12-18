@@ -57,7 +57,7 @@ flowchart TD
     Emit --> Play["Renderer：decodeAudioData＋播放"]
     Play --> Report["ipc：app:playback-started"]
     Report --> Stamp["補 playedMs 並廣播 app:latency"]
-    Interrupt["VAD 偵測到持續人聲（S7）"] --> Bump["EpochGate.interrupt：epoch+1"]
+    Interrupt["使用者開口且辨識出內容"] --> Bump["EpochGate.interrupt：epoch+1"]
     Bump --> StopAll["abort 在途請求＋清佇列＋chat:clear"]
     StopAll --> Cue["✅ hub.send app:cue：listening"]
     Stop["ipc：app:stop"] --> Mute["這一輪靜音：abortAll＋清佇列＋chat:clear"]
@@ -76,7 +76,7 @@ flowchart TD
 - 打斷（`interrupt`）同時把 run 狀態設回 `idle`：舊串流的終止事件不會再被處理。
 - 打斷後舊 epoch 的封包**一律丟棄、不補播**（紅線 6）；Renderer 收到 `chat:clear` 就停止播放並把嘴閉起來。
 - 過場音：run 進行中且**尚未斷出任何句子**時，安靜滿 `FILLER_IDLE_MS`（800）播一條 `assets/fillers/*.wav`；播過一條就冷卻 `FILLER_COOLDOWN_MS`（20s，從那條播完起算，**跨輪共用**），冷卻中不播；不連續播同一條；斷出第一句（文字到了、語音還在翻譯／合成）就停。檔案不存在時靜默跳過（不進版控，要先跑 `npm run gen:fillers`）。
-- 圖中 `EpochGate.interrupt` 的入口是 G 節的 `speech:sustained`（VAD 持續人聲 ≥ `BARGE_IN_SPEECH_MS` 200ms）；閒置時開口說話不會有任何副作用，因為 `interrupt()` 在沒有進行中的輪次時直接返回。
+- 圖中 `EpochGate.interrupt` 的入口是 G 節的 `speech:sustained`（VAD 偵測到人聲，且 ASR 有語氣詞以外的字）；閒置時開口說話不會有任何副作用，因為 `interrupt()` 在沒有進行中的輪次時直接返回。
 
 ## G. 收音與輪次判定
 
@@ -93,9 +93,9 @@ flowchart TD
     Mode -- "是" --> Relay["utilityBridge.feed → utilityProcess.postMessage"]
     Relay --> Vad["utility process：Silero VAD"]
     Vad -- "首次偵測到人聲" --> Start["speech:start"]
-    Vad -- "持續人聲 ≥ 200ms" --> Sustain["speech:sustained（每段只發一次）"]
+    Asr -- "人聲中有語氣詞以外的字" --> Sustain["speech:sustained（每段只發一次）"]
     Sustain --> Barge["speech.interrupt：epoch+1 → F 節"]
-    Vad -- "交出完整段" --> Asr["串流 ASR：asr:partial → asr:final"]
+    Vad --> Asr["串流 ASR：asr:partial → asr:final"]
     Asr --> Transcript["TurnTranscript：串成整輪文字"]
     Transcript --> Show["✅ hub.send app:asr（狀態列邊講邊出字）"]
     Vad -- "Smart Turn 判定講完" --> Reason{"結算原因可送？"}
@@ -112,8 +112,10 @@ flowchart TD
 - `cancelled`（打斷或停止）的輪次**不送 Hermes**，對齊紅線 6「打斷後舊 epoch 的封包一律丟棄」。
 - **Barge-in 只打斷輸出、不重置收音**：`speech:sustained` 只呼叫 `speech.interrupt()`，
   不送 `barge-in` 給 utility——否則會把使用者正在講的這句話一起丟掉。
-  門檻 `BARGE_IN_SPEECH_MS`（200）的目的是濾掉清喉嚨與敲桌子，不是濾掉角色自己的聲音
-  （那靠 `getUserMedia` 的 AEC3）；殘留迴授造成的誤觸發要在 R8 人工驗收時量。
+  要辨識出內容才打斷是為了濾掉「嗯」、清喉嚨與敲桌子（[0010](../decisions/0010-barge-in-needs-words.md)），
+  不是濾掉角色自己的聲音（那靠 `getUserMedia` 的 AEC3）。短詞到出段才有字時，出段當下補發。
+- 整輪只有語氣詞：`turn:complete` 時清掉畫面上的字，不送 Hermes。
+- VAD 沒有確認過的辨識文字，`UNCONFIRMED_TEXT_MS`（2000）沒變化就 `asr.discard()`，不會黏到下一句。
 - 權限：`installPermissionHandler()` 只核准 `media` 與 `display-capture`，其他權限一律拒絕。
 - 缺模型不炸：utility 載不到 VAD／ASR／Smart Turn 時發 `error`（`fatal: false`），Main 轉成 `app:error`，其他階段照常降級運行。
 - `app:asr` 顯示在底部輸入框（`renderer/src/panel.ts`），邊講邊出字；使用者打到一半的字不會被蓋掉。

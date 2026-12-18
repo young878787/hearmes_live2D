@@ -10,7 +10,7 @@ Hermes Live2D 桌面助手：本機 Electron 客戶端 ＋ 遠端 Hermes 大腦 
 | 首音延遲 | 中位數 ≤ 1.5 秒（文字送出／判定講完 → 第一句正式語音開始播放） | 計畫 §1.7 的 (a)～(e) 時間戳，R7 |
 | Live2D 幀率 | ≥ 55 fps（閒置與對話中） | R11 |
 | ASR 即時率 | RTF ≤ 0.5 | R5（utility log） |
-| 打斷反應 | 開口到停止播放 ≤ 300ms | R8 |
+| 打斷反應 | 辨識出內容到停止播放 ≤ 300ms（合成短詞的首字約 400～700ms，ADR 0010） | R8 |
 
 ## 程序分層
 
@@ -72,4 +72,5 @@ Renderer：getUserMedia（AEC3）→ AudioWorklet 切 100ms 塊（16k mono float
 - [0007](docs/decisions/0007-japanese-voice-chinese-bubble.md) 日文語音＋中文泡泡管線
 - [0008](docs/decisions/0008-macos-panel-window.md) macOS 寵物視窗建成 panel
 - [0009](docs/decisions/0009-chat-bubble-and-log.md) 累加泡泡＋收合式紀錄，紀錄不存檔
+- [0010](docs/decisions/0010-barge-in-needs-words.md) 打斷要有人聲，而且辨識出語氣詞以外的字
 - [0011](docs/decisions/0011-hermes-session-reuse.md) 沿用同一個 Hermes session，閒置 6 小時才換新

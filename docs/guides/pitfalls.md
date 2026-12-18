@@ -206,6 +206,18 @@ if (turn !== this.turn || activity !== this.activity) return
 
 位置：[`src/utility/smart-turn.ts`](../../src/utility/smart-turn.ts)、[`src/utility/pipeline.ts`](../../src/utility/pipeline.ts)。擋：`tests/utility/smart-turn.test.ts`（A1～A5）。
 
+### 14. 串流 ASR 會聽到 VAD 不認的聲音，那些字要自己過期
+
+```ts
+// ❌ 只在 VAD 出段時收尾：音量小的「好」沒有段，8 秒後黏在下一句前面變成「好我想要…」
+for (const segment of segments) this.handleSegment(segment)
+
+// ✅ VAD 沒確認、2 秒沒變化就丟掉，並發一筆空的 asr:partial 清畫面
+if (!this.speaking && atMs - this.partialChangedAtMs >= UNCONFIRMED_TEXT_MS) asr.discard()
+```
+
+位置：[`src/utility/pipeline.ts`](../../src/utility/pipeline.ts)。擋：`tests/utility/pipeline.test.ts`（VAD 沒確認的文字會過期）。
+
 ## 共通教訓
 
 - **原生 addon／Electron API 的預設值與型別宣告不可信**：以實測為準，並把「取值」抽成純函式寫回歸測試（例 2、4、6）。

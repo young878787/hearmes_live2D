@@ -17,6 +17,7 @@ ADR 只記「為什麼」。**現行規則看 `docs/guides/coding-style.md`、`d
 | [0007](0007-japanese-voice-chinese-bubble.md) | 日文語音配中文泡泡的逐句管線 | 採用 | 語音 | — | `rule:hl2d-translate-body-reasoning-off`、`test:tests/voice/` |
 | [0008](0008-macos-panel-window.md) | macOS 寵物視窗建成 panel | 採用 | 視窗 | — | — |
 | [0009](0009-chat-bubble-and-log.md) | 對話用累加泡泡＋收合式紀錄，紀錄不存檔 | 採用 | 介面 | — | `test:tests/renderer/` |
+| [0010](0010-barge-in-needs-words.md) | 打斷要有人聲，而且辨識出語氣詞以外的字 | 採用 | 語音 | — | `test:tests/utility/pipeline.test.ts` |
 | [0011](0011-hermes-session-reuse.md) | 沿用同一個 Hermes session，閒置 6 小時才換新 | 採用 | 對話 | — | `test:tests/hermes/session.test.ts`、`test:tests/voice/pipeline/session.test.ts` |
 
 ## 引用寫法

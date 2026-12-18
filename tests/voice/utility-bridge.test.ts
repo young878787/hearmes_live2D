@@ -288,6 +288,16 @@ describe('utility bridge', () => {
     expect(submitted).toEqual([])
   })
 
+  it('整輪只有語氣詞：不送 Hermes，畫面上的字清掉', () => {
+    const { bridge, sent, submitted, deliver } = createHarness()
+    bridge.start()
+    deliver({ type: 'asr:final', text: '嗯', segment: 0 })
+    deliver({ type: 'asr:final', text: '喔', segment: 1 })
+    deliver({ type: 'turn:complete', reason: 'too-short', probability: null })
+    expect(submitted).toEqual([])
+    expect(lastAsr(sent)).toEqual({ text: '', final: true })
+  })
+
   it('靜音待機模式不送 Hermes，只把辨識文字清空', () => {
     const { bridge, sent, submitted, deliver } = createHarness('muted')
     bridge.start()
@@ -313,7 +323,7 @@ describe('utility bridge', () => {
     expect(lastAsr(sent)).toEqual({ text: '你好', final: false })
   })
 
-  it('持續人聲觸發 Barge-in，但不動收音狀態', () => {
+  it('人聲有內容就觸發 Barge-in，但不動收音狀態', () => {
     const { bridge, sent, interrupted, deliver } = createHarness()
     bridge.start()
     deliver({ type: 'speech:sustained', atMs: 1000, speechMs: 200 })
