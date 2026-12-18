@@ -18,7 +18,7 @@ flowchart TD
     Split --> Voice{"要出聲？模式 full／voice 且 translate 與 tts 都在"}
     Voice -- "否" --> Delta["✅ hub.send chat:delta（中文泡泡）"]
     Voice -- "是" --> Segment["segmenter.push 切句 → processSegment 逐句處理"]
-    Event -- "tool.started" --> Focus["✅ hub.send app:cue：focus"]
+    Event -- "tool.started" --> Focus["✅ segmenter.flush ＋ hub.send app:cue：focus"]
     Event -- "approval.request" --> Approve["✅ hub.send app:approval"]
     Event -- "run.completed／run.failed" --> State["✅ hub.setRunState"]
     Segment --> Pre{"preprocessZh 後還有字？"}
@@ -35,8 +35,10 @@ flowchart TD
 
 - **每輪都帶同一個 `session_id`**，閒置滿 `SESSION_IDLE_MS`（6 小時）或重開 App 才換新；決策見 [0011](../decisions/0011-hermes-session-reuse.md)。
 - **只有第一句廣播給 Renderer 的 `app:latency`**：R7 量的是首音延遲，其餘句子只記 log。
-- 斷句器逐字吃 delta，句末標點（。！？）一定切、停頓標點（，、）只在搶快時切；字數切點**只看切點左邊一字**，避免切斷單字，也保證「逐字餵入＝整段餵入」。
+- 斷句器逐字吃 delta，句末（。！？；～、換行、中文字後的半形 `.!?`）一定切、停頓標點（，、）只在搶快時切；`MAX_SEGMENT_CHARS`（80）字內沒有句末，就切在最近的 `，、`；字數切點**只看切點左邊一字**，避免切斷單字，也保證「逐字餵入＝整段餵入」。
 - 翻譯的 user 訊息帶**已翻譯的前文**（§1.4.1），所以後面的句子知道前面講了什麼。
+- `tool.started` 時先 `segmenter.flush()`：工具可能跑很久，還沒湊成一句的字先送出去。
+- 翻譯回 `finish_reason=length`（輸出撞到 `max_tokens`）記 WARN：那一句後半段不會有聲音。
 - 事件串流結束且**每一句都送出後**，才 `hub.send app:cue`：`idle`；太早送會被晚到的情緒 cue 蓋掉。
 - 距離上次用到 TTS 超過 `PREWARM_IDLE_MS`（5 分鐘）時，開新一輪會同時呼叫 `tts.warmup`；要排在清掉上一輪（`abortAll`）之後。
 - 卡片（`card:` 圍籬）只進 Renderer，**永不進 TTS**。
@@ -75,6 +77,8 @@ flowchart TD
 - **泡泡與對話紀錄**（`renderer/src/transcript.ts`、`chat-view.ts`）：`chat:user` 開一輪；有聲音的句子在 `onPlayStart` 才記入並逐字打出，同一輪逐句累加；`chat:clear` 時正在打的那句只留已打出的部分，排隊中的句子不記。紀錄只在記憶體、最多 `MAX_TURNS`（50）輪。
 - 無聲的句子（`wav: null`）若前面還有有聲音的句子沒播完，先暫存，等下一句開始播放（seq 較大）或播放器 `onIdle` 時依 seq 補上，避免插隊。
 - Renderer 收到 `idle` cue 時若播放器還 `busy`（解碼、播放或排隊中），等 `onIdle` 才套用。
+- **播放看門狗**（`renderer/audio/playback.ts`）：超過音訊長度＋`PLAYBACK_STALL_MS`（3s）沒收到 `onended`，就停掉這句、播下一句。解碼失敗與卡住都經 `app:playback-failed` 回報 Main，記到 `logs/playback/`。
+- 打斷原因（開口、停止鈕、新的一輪）與聽到幾句記到 `logs/voice/`。
 - 打斷（`interrupt`）同時把 run 狀態設回 `idle`：舊串流的終止事件不會再被處理。
 - 打斷後舊 epoch 的封包**一律丟棄、不補播**（紅線 6）；Renderer 收到 `chat:clear` 就停止播放並把嘴閉起來。
 - 過場音：run 進行中且**尚未斷出任何句子**時，安靜滿 `FILLER_IDLE_MS`（800）播一條 `assets/fillers/*.wav`；播過一條就冷卻 `FILLER_COOLDOWN_MS`（20s，從那條播完起算，**跨輪共用**），冷卻中不播；不連續播同一條；斷出第一句（文字到了、語音還在翻譯／合成）就停。檔案不存在時靜默跳過（不進版控，要先跑 `npm run gen:fillers`）。

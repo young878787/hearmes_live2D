@@ -202,7 +202,7 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
         // 使用者講出內容：打斷輸出（epoch 進位、清播放、abort TTS、POST /stop、
         // cue 切 listening 都在 speech.interrupt() 裡）。收音狀態刻意不重置，
         // 否則會把使用者正在講的這句話一起丟掉。
-        log.info('使用者開口，打斷輸出', { speechMs: Math.round(message.speechMs) })
+        log.info('使用者說出內容', { speechMs: Math.round(message.speechMs) })
         options.onBargeIn()
         return
 

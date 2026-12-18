@@ -17,6 +17,7 @@ import {
   mouthFromRms,
   MOUTH_RMS_CEILING,
   MOUTH_RMS_FLOOR,
+  PLAYBACK_STALL_MS,
   rmsOf,
   sliceChars,
   visibleCharCount,
@@ -610,6 +611,44 @@ describe('createSpeechPlayer', () => {
     expect(reports).toHaveLength(0)
     expect(player.playing).toBe(false)
     expect(player.queued).toBe(0)
+  })
+
+  it('播放失敗回報是哪一句', async () => {
+    const fake = fakeHost({ decodeError: true })
+    const failed: unknown[] = []
+    const player = createSpeechPlayer({
+      host: fake.host,
+      onError: (_error, { epoch, seq }) => failed.push({ epoch, seq })
+    })
+    player.enqueue(item({ epoch: 2, seq: 3 }))
+    await settle(fake)
+    expect(failed).toEqual([{ epoch: 2, seq: 3 }])
+  })
+
+  it('J1 沒有 onended：超過音訊長度＋3 秒就停掉這句、播下一句', async () => {
+    const fake = fakeHost()
+    const stalled: unknown[] = []
+    const started: number[] = []
+    const player = createSpeechPlayer({
+      host: fake.host,
+      onPlayStart: (info) => started.push(info.seq),
+      onStall: ({ epoch, seq }) => stalled.push({ epoch, seq })
+    })
+    player.enqueue(item({ seq: 0 }))
+    player.enqueue(item({ seq: 1 }))
+    await settle(fake)
+
+    fake.advance(1_000 + PLAYBACK_STALL_MS - 1)
+    fake.tick()
+    expect(stalled).toEqual([])
+
+    fake.advance(1)
+    fake.tick()
+    await settle(fake)
+    expect(stalled).toEqual([{ epoch: 1, seq: 0 }])
+    expect(fake.tracker.sources[0].stopped).toBe(true)
+    expect(started).toEqual([0, 1])
+    expect(fake.tracker.peak).toBe(1)
   })
 
   it('播放中每 tick 用 AnalyserNode 的 RMS 更新嘴型', async () => {

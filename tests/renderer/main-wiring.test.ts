@@ -21,6 +21,8 @@ const player = vi.hoisted(() => ({
   busy: false,
   onIdle: (): void => undefined,
   onPlayStart: (_info: { epoch: number; seq: number; text: string | null; durationMs: number }): void => undefined,
+  onError: (_error: Error, _item: { epoch: number; seq: number }): void => undefined,
+  onStall: (_item: { epoch: number; seq: number }): void => undefined,
   enqueue: vi.fn(),
   clear: vi.fn()
 }))
@@ -36,8 +38,10 @@ vi.mock('../../src/renderer/audio/playback', () => ({
     }
     stop(): void {}
   },
-  createSpeechPlayer: (options: { onIdle(): void; onPlayStart: typeof player.onPlayStart }) => {
+  createSpeechPlayer: (options: Pick<typeof player, 'onIdle' | 'onPlayStart' | 'onError' | 'onStall'>) => {
     player.onIdle = options.onIdle
+    player.onError = options.onError
+    player.onStall = options.onStall
     player.onPlayStart = (info) => options.onPlayStart({ startedAtMs: 0, queueMs: 0, ...info } as never)
     return player
   }
@@ -122,6 +126,7 @@ async function loadRenderer() {
     pushPcm: vi.fn(),
     sendText: vi.fn(done),
     stop: vi.fn(done),
+    reportPlaybackFailure: vi.fn(done),
     respondApproval: vi.fn(done)
   }
 
@@ -281,6 +286,18 @@ describe('Renderer 接線：泡泡、表情與狀態', () => {
     player.busy = false
     player.onIdle()
     expect(stage.setCue).toHaveBeenLastCalledWith('idle')
+  })
+
+  it('播放失敗與卡住都回報 Main；只有失敗顯示在狀態列', async () => {
+    const app = await loadRenderer()
+    player.onStall({ epoch: 1, seq: 2 })
+    expect(app.element('status').textContent).not.toContain('播放失敗')
+    player.onError(new Error('解碼失敗'), { epoch: 1, seq: 3 })
+
+    expect(app.hermes.reportPlaybackFailure.mock.calls).toEqual([
+      [{ epoch: 1, seq: 2, kind: 'stall', message: '' }],
+      [{ epoch: 1, seq: 3, kind: 'error', message: '解碼失敗' }]
+    ])
   })
 
   it('MCP 沒開起來時狀態列要看得到', async () => {

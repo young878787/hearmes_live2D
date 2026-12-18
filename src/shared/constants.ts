@@ -8,6 +8,9 @@ import type { AppMode } from './types'
 /** 第一句搶快：滿幾個中文字就切出（§1.7 手段 1）。 */
 export const FIRST_SENTENCE_MIN_CHARS = 12
 
+/** 一句最多幾個字；超過還沒有句末標點就找停頓處切開，避免翻譯輸出被截斷、久久沒有聲音。 */
+export const MAX_SEGMENT_CHARS = 80
+
 /** 翻譯一句的逾時（秒 → 毫秒）。逾時就放棄這句，不出聲（使用者 2026-12-17 確認）。 */
 export const TRANSLATE_TIMEOUT_MS = 8_000
 

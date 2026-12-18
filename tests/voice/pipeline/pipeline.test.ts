@@ -464,7 +464,9 @@ describe('語音管線：idle、預熱與停止', () => {
       tts: { ...createTts(undefined), warmup },
       mode: () => 'full',
       sink: createSink(),
-      log: silentLogger
+      log: silentLogger,
+      voiceLog: silentLogger,
+      playbackLog: silentLogger
     })
 
     await vi.advanceTimersByTimeAsync(PREWARM_IDLE_MS + 1000)

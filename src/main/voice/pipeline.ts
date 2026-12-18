@@ -18,7 +18,7 @@
  */
 
 import { FIRST_AUDIO_BUDGET_MS, FILLER_COOLDOWN_MS, FILLER_IDLE_MS, PREWARM_IDLE_MS } from '@shared/constants'
-import type { PlaybackStartReport, RendererEventMap, RendererEventName, SentencePayload } from '@shared/ipc'
+import type { PlaybackFailureReport, PlaybackStartReport, RendererEventMap, RendererEventName, SentencePayload } from '@shared/ipc'
 import type { Logger } from '@shared/log'
 import type { AppMode, LatencyStamps, RunState, VisualCard } from '@shared/types'
 import { EpochGate } from '../epoch'
@@ -61,6 +61,10 @@ export interface SpeechPipelineOptions {
   mode: () => AppMode
   sink: SpeechSink
   log: Logger
+  /** 打斷原因（`logs/voice/`）。 */
+  voiceLog: Logger
+  /** 播放失敗與卡住（`logs/playback/`）。 */
+  playbackLog: Logger
   /** 過場音；不給就沒有過場音。 */
   fillers?: FillerLibrary
   /** 注入時鐘（測試用）。 */
@@ -79,6 +83,8 @@ export interface SpeechPipeline {
   interrupt(): void
   /** Renderer 回報開始播放（§1.7 的 `playedMs`）。 */
   reportPlayback(report: PlaybackStartReport): void
+  /** Renderer 回報播放失敗或卡住。 */
+  reportPlaybackFailure(report: PlaybackFailureReport): void
   /** 回答 Hermes 的 `approval.request`；回傳 false 表示這筆已經處理過或不存在。 */
   resolveApproval(id: string, approved: boolean): boolean
   /** 關掉計時器與在途請求。 */
@@ -143,7 +149,7 @@ function wantsVoice(mode: AppMode): boolean {
 }
 
 export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipeline {
-  const { hermes, session, translate, tts, mode, sink, log } = options
+  const { hermes, session, translate, tts, mode, sink, log, voiceLog, playbackLog } = options
   const now = options.now ?? (() => Date.now())
 
   const gate = new EpochGate()
@@ -236,6 +242,14 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     // 超過門檻不放寬（§1.7）：只記錄，由使用者決定要改哪裡。
     if (over) log.warn('首音延遲超過門檻', { playedMs: stamps.playedMs, budgetMs: FIRST_AUDIO_BUDGET_MS })
     sink.send('app:latency', stamps)
+  }
+
+  function reportPlaybackFailure({ epoch, seq, kind, message }: PlaybackFailureReport): void {
+    playbackLog.warn(kind === 'stall' ? '播放卡住，跳下一句' : '播放失敗，跳下一句', { epoch, seq, message })
+    if (kind !== 'error' || current === null || epoch !== current.epoch) return
+    // 這句不會有聲音：不能等它播完，也不能算聽到。
+    const { progress } = current
+    progress.lines = progress.lines.filter((line) => line.seq !== seq)
   }
 
   // ── 句子處理 ─────────────────────────────────────────────
@@ -380,6 +394,10 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
         const event = known<'tool.started'>(raw)
         log.info('工具開始', { epoch: active.epoch, tool: event.tool })
         startTool(active.progress.tools, event)
+        // 工具可能跑很久：還沒湊成一句的字先講出來。
+        for (const segment of active.segmenter.flush()) {
+          queueSegment(active, { ...segment, text: `${segment.text}\n` })
+        }
         sink.send('app:cue', 'focus')
         return
       }
@@ -445,16 +463,27 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
   }
 
   /** 一輪結束或被切斷：留下要帶給下一輪的東西。 */
-  function retire(active: ActiveRun): void {
+  function retire(active: ActiveRun, reason: string): void {
     carry = carryFrom(active.progress, now())
     current = null
+    // 按過停止鈕的在 stop() 記過了。
+    if (carry !== null && !active.stopped) logCut(active, reason)
+  }
+
+  function logCut({ epoch, progress }: ActiveRun, reason: string): void {
+    voiceLog.info('回覆被打斷', {
+      reason,
+      epoch,
+      heard: progress.lines.filter((line) => line.startedAtMs !== null).length,
+      sentences: progress.lines.length
+    })
   }
 
   /** 把上一輪作廢：清掉在途請求、播放佇列與泡泡，並告訴 Renderer 這是新的一輪。 */
   function cancelCurrent(nextEpoch: number): void {
     const active = current
     if (active === null) return
-    retire(active)
+    retire(active, '新的一輪')
     abortActive(active)
     queue.clear()
     sink.send('chat:clear', { epoch: nextEpoch })
@@ -538,6 +567,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     // 先讓這一輪安靜下來：停掉合成、清佇列，Renderer 收到 chat:clear 就停播。
     active.stopped = true
     active.progress.stoppedAtMs ??= now()
+    logCut(active, '停止鈕')
     clearFillerTimer(active)
     tts?.abortAll()
     queue.clear()
@@ -563,7 +593,7 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     const epoch = gate.interrupt()
     abortActive(active)
     queue.clear()
-    retire(active)
+    retire(active, '開口')
     // 這一輪的串流不會再處理終止事件，狀態要在這裡收掉。
     sink.setRunState('idle')
     sink.send('chat:clear', { epoch })
@@ -591,5 +621,5 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     queue.clear()
   }
 
-  return { sendText, stop, interrupt, reportPlayback, resolveApproval, dispose }
+  return { sendText, stop, interrupt, reportPlayback, reportPlaybackFailure, resolveApproval, dispose }
 }

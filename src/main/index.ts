@@ -133,7 +133,7 @@ function start(): void {
   const tts = createTtsClient(config.tts)
   // 翻譯設定與提示詞都齊了才跑語音軌；少一個就退回「只顯示中文泡泡」。
   const translate =
-    config.translate !== null && prompt !== null ? createTranslator(config.translate, { systemPrompt: prompt }) : null
+    config.translate !== null && prompt !== null ? createTranslator(config.translate, { systemPrompt: prompt, log: replyLog }) : null
   const speech = createSpeechPipeline({
     hermes,
     session: createSessionManager({ log: replyLog }),
@@ -142,6 +142,8 @@ function start(): void {
     mode: () => hub.mode,
     sink: hub,
     log: replyLog,
+    voiceLog,
+    playbackLog: createLogger('playback'),
     fillers: createFillerLibrary({ dir: resolveResourcePath('assets', FILLER_DIR), log })
   })
 
@@ -172,6 +174,7 @@ function start(): void {
     reportPlayback: (report) => {
       speech.reportPlayback(report)
     },
+    reportPlaybackFailure: (report) => speech.reportPlaybackFailure(report),
     listen: () => voice.start(),
     pushPcm: (samples) => voice.feed(samples),
     bargeIn: () => voice.bargeIn(),

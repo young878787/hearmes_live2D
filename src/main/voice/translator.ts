@@ -12,6 +12,7 @@
 
 import { TRANSLATE_CONTEXT_SENTENCES, TRANSLATE_TIMEOUT_MS } from '@shared/constants'
 import type { TranslateConfig } from '@shared/env-schema'
+import type { Logger } from '@shared/log'
 import type { TranslateResult } from '@shared/types'
 import { sanitizeJa } from './sanitize'
 import { correctTags } from './tags'
@@ -70,6 +71,8 @@ export interface TranslatorOptions {
   fetchImpl?: FetchLike
   /** 逾時毫秒；預設 TRANSLATE_TIMEOUT_MS（8 秒）。 */
   timeoutMs?: number
+  /** 記輸出被 `max_tokens` 截斷的警告。 */
+  log?: Logger
 }
 
 export interface Translator {
@@ -110,6 +113,12 @@ export function extractCompletionContent(data: unknown): string {
     throw new Error('翻譯回應沒有內容')
   }
   return content
+}
+
+/** 輸出撞到 `max_tokens` 被截斷：這句後半段不會有聲音。 */
+function isTruncated(data: unknown): boolean {
+  const choices = (data as { choices?: Array<{ finish_reason?: unknown }> } | null)?.choices
+  return choices?.[0]?.finish_reason === 'length'
 }
 
 /**
@@ -154,7 +163,11 @@ export function createTranslator(config: TranslateConfig, options: TranslatorOpt
         const suffix = detail.length > 0 ? `：${detail.slice(0, 200)}` : ''
         throw new Error(`翻譯請求失敗（HTTP ${response.status}）${suffix}`)
       }
-      const raw = extractCompletionContent(await response.json())
+      const data = await response.json()
+      const raw = extractCompletionContent(data)
+      if (isTruncated(data)) {
+        options.log?.warn('翻譯輸出被截斷', { zhChars: sentence.length, jaChars: raw.length })
+      }
 
       // 後處理：先 sanitizeJa（沒有假名就失敗），再標籤校正。
       const sanitized = sanitizeJa(raw)

@@ -5,7 +5,7 @@
 
 import { ipcMain } from 'electron'
 import type { AppConfig } from '@shared/env-schema'
-import type { CaptureResult, PlaybackStartReport } from '@shared/ipc'
+import type { CaptureResult, PlaybackFailureReport, PlaybackStartReport } from '@shared/ipc'
 import { createLogger } from '@shared/log'
 import type { AppMode } from '@shared/types'
 import { readPcmChunk } from '@shared/utility-protocol'
@@ -25,6 +25,8 @@ export interface IpcServices {
   resolveApproval?(id: string, approved: boolean): boolean
   /** Renderer 回報某一句開始播放（§1.7 量首音延遲用）。 */
   reportPlayback?(report: PlaybackStartReport): void
+  /** Renderer 回報某一句播放失敗或卡住。 */
+  reportPlaybackFailure?(report: PlaybackFailureReport): void
   /** 開始聆聽（S4）：起 utility process。重複呼叫是 no-op。 */
   listen?(): void
   /** Renderer 送來的一串 16k mono float32（高頻路徑）。 */
@@ -85,6 +87,18 @@ function asPlaybackStartReport(value: unknown): PlaybackStartReport {
   }
 }
 
+/** 驗證 Renderer 回報的播放失敗；訊息只進 log，截到 200 字。 */
+function asPlaybackFailureReport(value: unknown): PlaybackFailureReport {
+  if (typeof value !== 'object' || value === null) throw new Error('播放失敗回報必須是物件')
+  const record = value as Record<string, unknown>
+  return {
+    epoch: asNumber(record.epoch),
+    seq: asNumber(record.seq),
+    kind: record.kind === 'stall' ? 'stall' : 'error',
+    message: typeof record.message === 'string' ? record.message.slice(0, 200) : ''
+  }
+}
+
 export function registerIpc(hub: Hub, config: AppConfig, services: Partial<IpcServices> = {}): void {
   ipcMain.handle('app:get-mode', () => hub.mode)
 
@@ -138,6 +152,10 @@ export function registerIpc(hub: Hub, config: AppConfig, services: Partial<IpcSe
   ipcMain.handle('app:playback-started', (_event, report: unknown) => {
     if (!services.reportPlayback) return
     services.reportPlayback(asPlaybackStartReport(report))
+  })
+
+  ipcMain.handle('app:playback-failed', (_event, report: unknown) => {
+    services.reportPlaybackFailure?.(asPlaybackFailureReport(report))
   })
 
   // ── 收音（S4）─────────────────────────────────────────────

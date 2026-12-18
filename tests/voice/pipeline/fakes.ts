@@ -147,6 +147,8 @@ export interface HarnessOptions {
   translateEnabled?: boolean
   fillers?: { load: () => Promise<FillerTrack[]>; pick: () => FillerTrack | null; size: number }
   now?: () => number
+  voiceLog?: Logger
+  playbackLog?: Logger
 }
 
 export function createHarness(options: HarnessOptions = {}) {
@@ -161,6 +163,8 @@ export function createHarness(options: HarnessOptions = {}) {
     mode: options.mode ?? (() => 'full'),
     sink,
     log: silentLogger,
+    voiceLog: options.voiceLog ?? silentLogger,
+    playbackLog: options.playbackLog ?? silentLogger,
     fillers: options.fillers,
     now: options.now
   })

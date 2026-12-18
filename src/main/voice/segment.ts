@@ -7,19 +7,23 @@
  *   但已經累積滿 `FIRST_SENTENCE_MIN_CHARS`（12）個字也切。這兩種切出來都是 `last: false`。
  *   字數切點如果落在非中日文字的字組中間（英文單字、數字、檔名），會**往後退到最近的可切點**
  *   （空白或中日文字之後），避免把 `src/main.py` 切成 `src/mai`＋`n.py`；退無可退就不切。
- * - **後續句子**：只依 `。`、`！`、`？` 與句尾的 `…` 切，逗號不切；這些切出來是 `last: true`。
- * - 切出來的句子**保留句末標點**（TTS 要靠標點判語調），只去掉頭尾空白。
+ * - **後續句子**：依 `。`、`！`、`？`、`；`、`～`、換行與句尾的 `…` 切，逗號不切；
+ *   這些切出來是 `last: true`。數字範圍的 `～`（`3～5`）不切。
+ * - **太長就切**：`MAX_SEGMENT_CHARS`（80）個字內都沒有句末，就切在其中最後一個 `，`、`、`；
+ *   沒有停頓標點就切在最後一個可切點（`last: false`）。
+ * - 切出來的句子**保留句末標點**（TTS 要靠標點判語調），只去掉頭尾空白；
+ *   以換行切開的句子在句尾留一個換行，泡泡才分得出段落。
  * - 只剩空白或標點的片段不產生句子（例如串流開頭就是 `。`）。
  *
  * 半形標點的取捨（重要）：
  * - `.`、`,`、`!`、`?` 分別對應全形的句末與停頓，但半形符號也出現在小數點（`3.14`）、
  *   英文縮寫（`Mr.`）、檔名（`a.ts`）裡面，切下去會把句子切壞。
- * - 這裡採保守判斷：**前後相鄰字元都是中日文字**才認它是標點，其他一律當內容。
- *   代價是「你好. 世界」（句號後面是空格）不會在句號切，會留到下一個句末標點或 `flush()`。
+ * - 這裡採保守判斷：**前後相鄰字元都是中日文字**才認它是標點，其他一律當內容；
+ *   句末的 `.`、`!`、`?` 另外接受「前面是中日文字、後面是空白」（`先這樣. 再來`）。
  *   換句話說：寧可晚切，也不要切壞。
  */
 
-import { FIRST_SENTENCE_MIN_CHARS } from '@shared/constants'
+import { FIRST_SENTENCE_MIN_CHARS, MAX_SEGMENT_CHARS } from '@shared/constants'
 
 export interface Segment {
   /** 這一句的文字（已經去掉頭尾空白，句末標點保留）。 */
@@ -38,7 +42,10 @@ export interface Segmenter {
 }
 
 /** 句末標點（全形）：任何時候遇到都切，切出來是 `last: true`。 */
-const SENTENCE_ENDS = new Set(['。', '！', '？'])
+const SENTENCE_ENDS = new Set(['。', '！', '？', '；', '\n'])
+
+/** 波浪號：句末，但夾在數字中間（`3～5`）是範圍。 */
+const TILDE = '～'
 
 /** 停頓標點（全形）：只有第一句搶快時才切，切出來是 `last: false`。 */
 const CLAUSE_ENDS = new Set(['，', '、'])
@@ -72,6 +79,18 @@ function isPunctuationBetweenCjk(text: string, index: number): boolean {
   const next = index + 1 < text.length ? text[index + 1] : ''
   if (prev.length === 0 || next.length === 0) return false
   return CJK_RE.test(prev) && CJK_RE.test(next)
+}
+
+/** 半形句末標點後面是空白（前面仍要是中日文字）：`先這樣. 再來`。 */
+function isSentenceEndBeforeSpace(text: string, index: number): boolean {
+  return index > 0 && CJK_RE.test(text[index - 1]) && /\s/.test(text[index + 1] ?? '')
+}
+
+/** `～` 是不是句末。前面是數字時要等下一個字才知道是不是範圍。 */
+function isTildeEnd(text: string, index: number): boolean {
+  if (!/\d/.test(text[index - 1] ?? '')) return true
+  const next = text[index + 1]
+  return next !== undefined && !/\d/.test(next)
 }
 
 /**
@@ -118,19 +137,55 @@ function findPunctuationCut(text: string, firstSentence: boolean): Cut | null {
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]
     if (SENTENCE_ENDS.has(ch)) return { end: i + 1, last: true }
+    if (ch === TILDE && isTildeEnd(text, i)) return { end: i + 1, last: true }
     if (ch === ELLIPSIS && !firstSentence) return { end: i + 1, last: true }
     if (firstSentence && CLAUSE_ENDS.has(ch)) return { end: i + 1, last: false }
     const halfSentence = HALF_SENTENCE_ENDS.has(ch)
     if (!halfSentence && !(firstSentence && ch === HALF_CLAUSE_END)) continue
     // 半形符號要先確認前後都是中日文字，否則當內容（小數點、Mr.、檔名）。
-    if (!isPunctuationBetweenCjk(text, i)) continue
+    if (!isPunctuationBetweenCjk(text, i) && !(halfSentence && isSentenceEndBeforeSpace(text, i))) continue
     return halfSentence ? { end: i + 1, last: true } : { end: i + 1, last: false }
   }
   return null
 }
 
+/** 前 `MAX_SEGMENT_CHARS` 個字在字串裡佔的長度；不足就是整段。 */
+function segmentLimit(text: string): number {
+  let end = 0
+  let count = 0
+  for (const ch of text) {
+    if (count === MAX_SEGMENT_CHARS) break
+    end += ch.length
+    count += 1
+  }
+  return end
+}
+
 /**
- * 找緩衝裡**最早**的切點：標點切點與 12 字搶快切點取先到的那一個。
+ * 太長的切點：優先切在上限內最後一個停頓標點，其次是上限內最後一個可切點；
+ * 都沒有（例如超長網址）就往後找第一個可切點。
+ */
+function findOverflowCut(text: string, limit: number): Cut | null {
+  for (let end = limit; end > 0; end -= 1) {
+    if (CLAUSE_ENDS.has(text[end - 1])) return { end, last: false }
+  }
+  for (let end = limit; end > 0; end -= 1) {
+    if (isSafeLengthCut(text, end)) return { end, last: false }
+  }
+  for (let end = limit + 1; end <= text.length; end += 1) {
+    if (isSafeLengthCut(text, end)) return { end, last: false }
+  }
+  return null
+}
+
+function earliest(a: Cut | null, b: Cut | null): Cut | null {
+  if (a === null) return b
+  if (b === null) return a
+  return a.end <= b.end ? a : b
+}
+
+/**
+ * 找緩衝裡**最早**的切點：標點切點與 12 字搶快切點取先到的那一個；上限內都沒有才輪到太長的切點。
  *
  * 取最早而不是「標點優先」，為了讓逐字餵入與一次整段餵入結果一致：整段餵時，
  * 如果 12 字的切點比後面的標點早，也照樣先切，才不會因為 delta 大小不同而切出不一樣的句子。
@@ -139,11 +194,10 @@ function findPunctuationCut(text: string, firstSentence: boolean): Cut | null {
  * 第一句，快取容易出錯；句子本來就短，重掃的成本可以忽略。
  */
 function findCut(text: string, firstSentence: boolean): Cut | null {
-  const punctuation = findPunctuationCut(text, firstSentence)
-  const length = findLengthCut(text, firstSentence)
-  if (punctuation === null) return length
-  if (length === null) return punctuation
-  return punctuation.end <= length.end ? punctuation : length
+  const cut = earliest(findPunctuationCut(text, firstSentence), findLengthCut(text, firstSentence))
+  const limit = segmentLimit(text)
+  if (text.length <= limit || (cut !== null && cut.end <= limit)) return cut
+  return earliest(cut, findOverflowCut(text, limit))
 }
 
 /**
@@ -164,10 +218,11 @@ export function createSegmenter(): Segmenter {
         const cut = findCut(buffer, !firstDone)
         if (cut === null) break
         // 每輪至少吃掉一個字元，不會無限迴圈。
-        const text = buffer.slice(0, cut.end).trim()
+        const raw = buffer.slice(0, cut.end)
+        const text = raw.trim()
         buffer = buffer.slice(cut.end)
         if (!HAS_CONTENT_RE.test(text)) continue
-        out.push({ text, last: cut.last })
+        out.push({ text: raw.endsWith('\n') ? `${text}\n` : text, last: cut.last })
         firstDone = true
       }
       return out
@@ -177,6 +232,7 @@ export function createSegmenter(): Segmenter {
       const text = buffer.trim()
       buffer = ''
       if (!HAS_CONTENT_RE.test(text)) return []
+      firstDone = true
       return [{ text, last: true }]
     },
 
