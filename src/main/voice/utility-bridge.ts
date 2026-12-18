@@ -23,6 +23,7 @@
 import { utilityProcess, type UtilityProcess } from 'electron'
 import { MODELS_ROOT_ENV } from '@shared/constants'
 import type { Logger } from '@shared/log'
+import { hasWords, joinSpoken } from '@shared/spoken-text'
 import type { AppMode } from '@shared/types'
 import { isOutboundMessage, readPcmChunk } from '@shared/utility-protocol'
 import type { OutboundMessage, TurnEndReason, UtilityReadiness } from '@shared/utility-protocol'
@@ -30,20 +31,6 @@ import type { Hub } from '../hub'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-/** 中英數字等「需要空白隔開」的字元。 */
-const WORD_CHAR = /[0-9A-Za-z]/
-
-/**
- * 兩段文字相連時要不要補空白：兩側都是中文就直接相連，有一邊是英文或數字才補空白。
- * 全用空白串接會把中文切碎（「幫我查 一下台北的天氣」），影響遠端斷句與翻譯品質。
- */
-export function needsSpace(before: string, after: string): boolean {
-  const head = before.charAt(before.length - 1)
-  const tail = after.charAt(0)
-  if (head === '' || tail === '') return false
-  return WORD_CHAR.test(head) || WORD_CHAR.test(tail)
 }
 
 /**
@@ -72,7 +59,7 @@ export class TurnTranscript {
 
   /** 目前整輪的文字（含未定稿的尾巴）。 */
   preview(): string {
-    return this.join([...this.settled, ...(this.partial.length > 0 ? [this.partial] : [])])
+    return joinSpoken([...this.settled, this.partial])
   }
 
   /** 結算整輪：回傳文字並清空；什麼都沒有就回 `null`。 */
@@ -86,16 +73,6 @@ export class TurnTranscript {
     this.settled = []
     this.partial = ''
   }
-
-  private join(parts: string[]): string {
-    let out = ''
-    for (const part of parts) {
-      if (part.length === 0) continue
-      if (out.length > 0 && needsSpace(out, part)) out += ' '
-      out += part
-    }
-    return out.trim()
-  }
 }
 
 export interface UtilityBridgeOptions {
@@ -103,13 +80,16 @@ export interface UtilityBridgeOptions {
   scriptPath: string
   /** 模型根目錄的絕對路徑；用 `HERMES_MODELS_ROOT` 傳給子程序（只有路徑，不是機密）。 */
   modelsRoot: string
+  /** 輪次事件（開口、探測、打斷、結算、效能）。 */
   log: Logger
+  /** 語音引擎的起停與模型載入。 */
+  systemLog: Logger
   /** 事件出口。 */
   hub: Hub
   /** 一輪講完且文字可用時整輪送出（已串好）；通常接 `speech.sendText()`。 */
   onSubmit(text: string): void
   /**
-   * VAD 偵測到持續人聲（≥ `BARGE_IN_SPEECH_MS`）：通知輸出側打斷（S7）。
+   * 使用者開口而且辨識出內容（ADR 0010）：通知輸出側打斷（S7）。
    * **不重置 utility 的收音狀態**——使用者正在講的話要留下來變成下一輪的輸入。
    */
   onBargeIn(): void
@@ -157,7 +137,7 @@ function describeReadiness(readiness: UtilityReadiness): Record<string, unknown>
 }
 
 export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridge {
-  const { log, hub, scriptPath, modelsRoot, mode } = options
+  const { log, systemLog, hub, scriptPath, modelsRoot, mode } = options
   const transcript = new TurnTranscript()
 
   let child: UtilityProcess | null = null
@@ -173,11 +153,11 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
 
     switch (message.type) {
       case 'ready':
-        log.info('語音引擎就緒', describeReadiness(message.readiness))
+        systemLog.info('語音引擎就緒', describeReadiness(message.readiness))
         return
 
       case 'error':
-        log[message.fatal ? 'error' : 'warn'](`語音引擎（${message.stage}）：${message.message}`)
+        systemLog[message.fatal ? 'error' : 'warn'](`語音引擎（${message.stage}）：${message.message}`)
         hub.send('app:error', { message: `語音引擎（${message.stage}）：${message.message}` })
         return
 
@@ -219,19 +199,20 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
         return
 
       case 'speech:sustained':
-        // 持續人聲 ≥ BARGE_IN_SPEECH_MS：打斷輸出（epoch 進位、清播放、abort TTS、POST /stop、
+        // 使用者講出內容：打斷輸出（epoch 進位、清播放、abort TTS、POST /stop、
         // cue 切 listening 都在 speech.interrupt() 裡）。收音狀態刻意不重置，
         // 否則會把使用者正在講的這句話一起丟掉。
-        log.info('持續人聲，打斷輸出', { speechMs: Math.round(message.speechMs) })
+        log.info('使用者說出內容', { speechMs: Math.round(message.speechMs) })
         options.onBargeIn()
         return
 
       case 'turn:complete': {
-        const text = transcript.take()
+        const spoken = transcript.take()
+        const text = spoken !== null && hasWords(spoken) ? spoken : null
         const active = listens(mode())
         hub.send('app:asr', { text: text ?? '', final: true })
         if (text === null) {
-          log.info('輪次結算但沒有文字', { reason: message.reason })
+          log.info('輪次結算但沒有內容', { reason: message.reason, chars: spoken?.length ?? 0 })
           return
         }
         if (!active) {
@@ -256,7 +237,7 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
     if (child === null) return
     child = null
     transcript.reset()
-    log.error('語音引擎結束', { code })
+    systemLog.error('語音引擎結束', { code })
     hub.send('app:error', { message: `語音引擎結束（代碼 ${code}）` })
   }
 
@@ -280,12 +261,12 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
       // （沒有 Node `child_process`／`MessagePortMain` 的 `{ data }` 包裹），所以不能再拆一層。
       forked.on('message', (message: unknown) => handleMessage(message))
       forked.on('error', (type: string, location: string) => {
-        log.error('語音引擎致命錯誤', { type, location })
+        systemLog.error('語音引擎致命錯誤', { type, location })
         hub.send('app:error', { message: `語音引擎當掉：${type}` })
       })
       forked.on('exit', (code: number) => onExit(code))
       child = forked
-      log.info('已起語音引擎', { scriptPath, modelsRoot })
+      systemLog.info('已起語音引擎', { scriptPath, modelsRoot })
     },
 
     feed(samples: Float32Array): void {
@@ -324,7 +305,7 @@ export function createUtilityBridge(options: UtilityBridgeOptions): UtilityBridg
       try {
         target.kill()
       } catch (error) {
-        log.warn('關閉語音引擎失敗', { message: errorMessage(error) })
+        systemLog.warn('關閉語音引擎失敗', { message: errorMessage(error) })
       }
     }
   }

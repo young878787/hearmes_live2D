@@ -1,0 +1,28 @@
+id: hl2d-script-fetch-needs-signal
+language: javascript
+severity: error
+message: 腳本裡的 fetch 要帶 signal，網路請求一律有逾時（AGENTS.md 紅線 4）
+note: |
+  為什麼：沒有 signal 的 fetch 遇到對方不回應會永遠等下去。
+  正確做法：一般請求用 `signal: AbortSignal.timeout(ms)`；大檔下載用「多久沒收到資料就放棄」（scripts/fetch-assets.mjs）。
+  只檢查直接寫在呼叫裡的選項；選項是變數時（例如包一層轉傳）由組出選項的地方負責。
+files:
+  - "scripts/**/*.mjs"
+ignores:
+  - "tests/**"
+rule:
+  any:
+    - pattern: fetch($URL)
+    - pattern: fetch($URL, $OPTIONS)
+constraints:
+  OPTIONS:
+    kind: object
+    not:
+      has:
+        any:
+          - kind: pair
+            has:
+              field: key
+              regex: ^['"]?signal['"]?$
+          - kind: shorthand_property_identifier
+            regex: ^signal$

@@ -1,0 +1,50 @@
+id: hl2d-no-sleep
+language: typescript
+severity: error
+message: 不要用 sleep 等狀態改變（docs/guides/concurrency.md）
+note: |
+  為什麼：等太短會時好時壞，等太長會拖慢首音；而且打斷時停不掉。
+  正確做法：等真正的訊號（事件、回呼、Promise）。要的是逾時就寫成「事件先到或計時器先到」，
+  計時器到點要收尾（例如 src/renderer/src/screenshot.ts）；要的是延後執行就直接用 setTimeout，並保留代號以便取消。
+files:
+  - "src/**/*.ts"
+ignores:
+  - "tests/**"
+utils:
+  set-timeout-call:
+    kind: call_expression
+    has:
+      field: function
+      regex: ^((globalThis|window)\.)?setTimeout$
+rule:
+  any:
+    # executor 裡只有一個 setTimeout，就是 sleep
+    - kind: new_expression
+      all:
+        - has:
+            field: constructor
+            regex: ^Promise$
+        - has:
+            field: arguments
+            has:
+              any:
+                - kind: arrow_function
+                - kind: function_expression
+              has:
+                field: body
+                any:
+                  - matches: set-timeout-call
+                  - kind: statement_block
+                    has:
+                      kind: expression_statement
+                      has:
+                        matches: set-timeout-call
+                    not:
+                      has:
+                        nthChild: 2
+    - kind: import_statement
+      has:
+        field: source
+        regex: ^['"](node:)?timers/promises['"]$
+    - pattern: promisify(setTimeout)
+    - pattern: util.promisify(setTimeout)

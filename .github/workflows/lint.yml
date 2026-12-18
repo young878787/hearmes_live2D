@@ -1,4 +1,4 @@
-# Lint：Ruff、ast-grep 規則測試與掃描、行數上限、資料夾檔數上限、工具箱同步檔檢查，以及 Node（型別、單元測試、建置）。
+# Lint：Ruff、ast-grep 規則測試與掃描、行數上限、資料夾檔數上限、工具箱同步檔檢查，以及 Node（型別、ESLint、單元測試、建置）。
 # 由個人工具箱 global/lint/seed/lint.yml 產生的起始版本，之後由專案自己維護（加測試、依賴契約等）。
 name: lint
 
@@ -26,6 +26,7 @@ jobs:
       # Electron 只是型別與建置需要，不跑 GUI：CI 不驗證視窗、麥克風與真實遠端（見 docs/guides/testing.md）
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
       - run: npm run build
 

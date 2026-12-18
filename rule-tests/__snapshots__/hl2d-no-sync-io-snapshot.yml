@@ -1,0 +1,50 @@
+id: hl2d-no-sync-io
+snapshots:
+  "child_process.spawnSync('open', [target])\n":
+    labels:
+    - source: child_process.spawnSync('open', [target])
+      style: primary
+      start: 0
+      end: 41
+    - source: spawnSync
+      style: secondary
+      start: 14
+      end: 23
+    - source: child_process.spawnSync
+      style: secondary
+      start: 0
+      end: 23
+  "const text = fs.readFileSync(file, 'utf8')\n":
+    labels:
+    - source: fs.readFileSync(file, 'utf8')
+      style: primary
+      start: 13
+      end: 42
+    - source: readFileSync
+      style: secondary
+      start: 16
+      end: 28
+    - source: fs.readFileSync
+      style: secondary
+      start: 13
+      end: 28
+  "execFileSync('open', [target])\n":
+    labels:
+    - source: execFileSync('open', [target])
+      style: primary
+      start: 0
+      end: 30
+    - source: execFileSync
+      style: secondary
+      start: 0
+      end: 12
+  "if (existsSync(candidate)) open(candidate)\n":
+    labels:
+    - source: existsSync(candidate)
+      style: primary
+      start: 4
+      end: 25
+    - source: existsSync
+      style: secondary
+      start: 4
+      end: 14

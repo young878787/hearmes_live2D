@@ -1,3 +1,14 @@
 # Ruff：通用設定在 ruff.base.toml（由個人工具箱同步，勿直接改）；本檔只放本專案的排除與例外。
 # 版本鎖定：本機與 CI 都在 repo 根目錄執行 `uvx ruff@0.17.5 check .`。放寬設定等同改決策。
 extend = "ruff.base.toml"
+
+[lint]
+# 併發規則（docs/guides/concurrency.md）。用 extend-select：寫成 select 會蓋掉 ruff.base.toml 的規則。
+extend-select = ["ASYNC", "TID251", "RUF006"]
+
+[lint.flake8-tidy-imports.banned-api]
+"time.sleep".msg = "不要用 sleep 等狀態改變；等事件、佇列或子程序結束。"
+"requests".msg = "同步網路請求會卡住 event loop；用 httpx，並設 timeout。"
+"asyncio.create_task".msg = "不要開沒人管的背景任務；用 asyncio.TaskGroup。"
+"asyncio.ensure_future".msg = "不要開沒人管的背景任務；用 asyncio.TaskGroup。"
+"asyncio.gather".msg = "gather 沒有上限，失敗時也不會取消其他任務；用 asyncio.TaskGroup 加 Semaphore。"

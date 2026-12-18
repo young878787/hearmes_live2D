@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FIRST_SENTENCE_MIN_CHARS } from '@shared/constants'
+import { FIRST_SENTENCE_MIN_CHARS, MAX_SEGMENT_CHARS } from '@shared/constants'
 import type { Segment } from '../../src/main/voice/segment'
 import { createSegmenter } from '../../src/main/voice/segment'
 
@@ -161,6 +161,58 @@ describe('createSegmenter：半形標點的取捨', () => {
   })
 })
 
+/** 第一句已經切出去之後，串流中（不 flush）切得出哪些。 */
+function pushAfterFirst(text: string): string[] {
+  const segmenter = createSegmenter()
+  segmenter.push('好。')
+  return segmenter.push(text).map((segment) => segment.text)
+}
+
+describe('createSegmenter：換行、～、；與半形標點', () => {
+  it('換行就切，換行符留在句尾給泡泡用', () => {
+    expect(pushAfterFirst('第一點要先準備\n第二點')).toEqual(['第一點要先準備\n'])
+  })
+
+  it('～ 與 ； 是句末；數字範圍的 ～ 不切', () => {
+    expect(pushAfterFirst('這樣就好囉～我們走吧；你先請。')).toEqual(['這樣就好囉～', '我們走吧；', '你先請。'])
+    expect(pushAfterFirst('大約 3～5 分鐘。')).toEqual(['大約 3～5 分鐘。'])
+  })
+
+  it('中文字＋半形 .!? ＋空白算句末', () => {
+    expect(pushAfterFirst('先這樣. 再來! 可以嗎? 好')).toEqual(['先這樣.', '再來!', '可以嗎?'])
+  })
+
+  it('小數、檔名、條列編號不切', () => {
+    expect(pushAfterFirst('圓周率 3.14 寫在 a.ts 裡 1. 準備。')).toEqual(['圓周率 3.14 寫在 a.ts 裡 1. 準備。'])
+  })
+})
+
+describe(`createSegmenter：超過 ${MAX_SEGMENT_CHARS} 字沒有句末`, () => {
+  const size = (text: string): number => [...text].length
+
+  it('300 字無標點：每段 ≤ 80 字，內容不漏', () => {
+    const text = '一二三四五六七八九十'.repeat(30)
+    const out = feedAll(`好。${text}`).slice(1)
+    expect(out.every((segment) => size(segment.text) <= MAX_SEGMENT_CHARS)).toBe(true)
+    expect(out.map((segment) => segment.text).join('')).toBe(text)
+  })
+
+  it('有 ， 就在上限內最後一個 ， 切', () => {
+    const text = `${'字'.repeat(30)}，${'字'.repeat(40)}，${'字'.repeat(40)}`
+    expect(pushAfterFirst(text)).toEqual([`${'字'.repeat(30)}，${'字'.repeat(40)}，`])
+  })
+
+  it('剛好 80 字就有句末：不切', () => {
+    const text = `${'字'.repeat(40)}，${'字'.repeat(38)}。`
+    expect(pushAfterFirst(text)).toEqual([text])
+  })
+
+  it('超長網址不從中間切開', () => {
+    const url = `https://example.com/${'a'.repeat(100)}`
+    expect(pushAfterFirst(`${url} 就是這個網址。`)).toEqual([url, '就是這個網址。'])
+  })
+})
+
 describe('createSegmenter：代理對與空白', () => {
   it('emoji 算一個字，不會被切成半個代理對', () => {
     // 一二三四五六七八九十(10) ＋ 😀(11) ＋ 甲(12) → 切在「甲」後面。
@@ -207,6 +259,13 @@ describe('createSegmenter：邊界情況', () => {
     expect(segmenter.flush()).toEqual([])
   })
 
+  it('工具開始前 flush 過第一句，之後不再用第一句的搶快規則', () => {
+    const segmenter = createSegmenter()
+    segmenter.push('我查一下')
+    expect(segmenter.flush()).toHaveLength(1)
+    expect(segmenter.push('查到了，')).toEqual([])
+  })
+
   it('reset 清空緩衝並恢復第一句搶快', () => {
     const segmenter = createSegmenter()
     expect(segmenter.push('你好。')).toEqual([{ text: '你好。', last: true }])
@@ -229,7 +288,10 @@ describe('createSegmenter：逐字餵入與整段餵入結果一致', () => {
     '他打開了src/main.py的設定',
     '他的帳號是1234567890請記錄',
     'please open the file now and check it',
-    'abcdefghijkl'
+    'abcdefghijkl',
+    '好。第一點\n第二點～大約 3～5 分鐘；先這樣. 再來! 好',
+    `好。${'一二三四五六七八九十'.repeat(20)}，${'甲乙丙丁'.repeat(15)}、尾巴`,
+    `好。看 https://example.com/${'a'.repeat(100)} 這個。`
   ])('%s', (text) => {
     expect(feedCharByChar(text)).toEqual(feedAll(text))
   })

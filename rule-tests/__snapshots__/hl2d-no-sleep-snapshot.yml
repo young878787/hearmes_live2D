@@ -1,0 +1,202 @@
+id: hl2d-no-sleep
+snapshots:
+  "await new Promise((resolve) => globalThis.setTimeout(resolve, 100))\n":
+    labels:
+    - source: new Promise((resolve) => globalThis.setTimeout(resolve, 100))
+      style: primary
+      start: 6
+      end: 67
+    - source: Promise
+      style: secondary
+      start: 10
+      end: 17
+    - source: globalThis.setTimeout
+      style: secondary
+      start: 31
+      end: 52
+    - source: globalThis.setTimeout(resolve, 100)
+      style: secondary
+      start: 31
+      end: 66
+    - source: (resolve) => globalThis.setTimeout(resolve, 100)
+      style: secondary
+      start: 18
+      end: 66
+    - source: (resolve) => globalThis.setTimeout(resolve, 100)
+      style: secondary
+      start: 18
+      end: 66
+  "await new Promise((resolve) => setTimeout(resolve, 100))\n":
+    labels:
+    - source: new Promise((resolve) => setTimeout(resolve, 100))
+      style: primary
+      start: 6
+      end: 56
+    - source: Promise
+      style: secondary
+      start: 10
+      end: 17
+    - source: setTimeout
+      style: secondary
+      start: 31
+      end: 41
+    - source: setTimeout(resolve, 100)
+      style: secondary
+      start: 31
+      end: 55
+    - source: (resolve) => setTimeout(resolve, 100)
+      style: secondary
+      start: 18
+      end: 55
+    - source: (resolve) => setTimeout(resolve, 100)
+      style: secondary
+      start: 18
+      end: 55
+  "await new Promise(function (resolve) { setTimeout(resolve, 100) })\n":
+    labels:
+    - source: new Promise(function (resolve) { setTimeout(resolve, 100) })
+      style: primary
+      start: 6
+      end: 66
+    - source: Promise
+      style: secondary
+      start: 10
+      end: 17
+    - source: setTimeout
+      style: secondary
+      start: 39
+      end: 49
+    - source: setTimeout(resolve, 100)
+      style: secondary
+      start: 39
+      end: 63
+    - source: setTimeout(resolve, 100)
+      style: secondary
+      start: 39
+      end: 63
+    - source: "{ setTimeout(resolve, 100) }"
+      style: secondary
+      start: 37
+      end: 65
+    - source: function (resolve) { setTimeout(resolve, 100) }
+      style: secondary
+      start: 18
+      end: 65
+    - source: function (resolve) { setTimeout(resolve, 100) }
+      style: secondary
+      start: 18
+      end: 65
+  "await new Promise<void>((resolve) => setTimeout(resolve, 100))\n":
+    labels:
+    - source: new Promise<void>((resolve) => setTimeout(resolve, 100))
+      style: primary
+      start: 6
+      end: 62
+    - source: Promise
+      style: secondary
+      start: 10
+      end: 17
+    - source: setTimeout
+      style: secondary
+      start: 37
+      end: 47
+    - source: setTimeout(resolve, 100)
+      style: secondary
+      start: 37
+      end: 61
+    - source: (resolve) => setTimeout(resolve, 100)
+      style: secondary
+      start: 24
+      end: 61
+    - source: (resolve) => setTimeout(resolve, 100)
+      style: secondary
+      start: 24
+      end: 61
+  "await new Promise<void>((resolve) => {\n  setTimeout(() => resolve(), 100)\n})\n":
+    labels:
+    - source: |-
+        new Promise<void>((resolve) => {
+          setTimeout(() => resolve(), 100)
+        })
+      style: primary
+      start: 6
+      end: 76
+    - source: Promise
+      style: secondary
+      start: 10
+      end: 17
+    - source: setTimeout
+      style: secondary
+      start: 41
+      end: 51
+    - source: setTimeout(() => resolve(), 100)
+      style: secondary
+      start: 41
+      end: 73
+    - source: setTimeout(() => resolve(), 100)
+      style: secondary
+      start: 41
+      end: 73
+    - source: |-
+        {
+          setTimeout(() => resolve(), 100)
+        }
+      style: secondary
+      start: 37
+      end: 75
+    - source: |-
+        (resolve) => {
+          setTimeout(() => resolve(), 100)
+        }
+      style: secondary
+      start: 24
+      end: 75
+    - source: |-
+        (resolve) => {
+          setTimeout(() => resolve(), 100)
+        }
+      style: secondary
+      start: 24
+      end: 75
+  "const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))\n":
+    labels:
+    - source: new Promise(r => setTimeout(r, ms))
+      style: primary
+      start: 30
+      end: 65
+    - source: Promise
+      style: secondary
+      start: 34
+      end: 41
+    - source: setTimeout
+      style: secondary
+      start: 47
+      end: 57
+    - source: setTimeout(r, ms)
+      style: secondary
+      start: 47
+      end: 64
+    - source: r => setTimeout(r, ms)
+      style: secondary
+      start: 42
+      end: 64
+    - source: r => setTimeout(r, ms)
+      style: secondary
+      start: 42
+      end: 64
+  "const sleep = promisify(setTimeout)\n":
+    labels:
+    - source: promisify(setTimeout)
+      style: primary
+      start: 14
+      end: 35
+  "import { setTimeout as sleep } from 'node:timers/promises'\n":
+    labels:
+    - source: import { setTimeout as sleep } from 'node:timers/promises'
+      style: primary
+      start: 0
+      end: 58
+    - source: "'node:timers/promises'"
+      style: secondary
+      start: 36
+      end: 58

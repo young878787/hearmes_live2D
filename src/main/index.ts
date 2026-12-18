@@ -9,11 +9,12 @@ import path from 'node:path'
 import process from 'node:process'
 import type { AppConfig } from '@shared/env-schema'
 import type { McpStatus } from '@shared/ipc'
-import { createLogger } from '@shared/log'
-import { registerAssetProtocol, registerAssetScheme, resolveResourcePath } from './assets'
+import { createLogger, setLogSink } from '@shared/log'
+import { projectRootFromMainDir, registerAssetProtocol, registerAssetScheme, resolveResourcePath } from './assets'
 import { loadConfig } from './env'
 import { Hub } from './hub'
 import { registerIpc } from './ipc'
+import { createLogFile } from './logfile'
 import { createApprovalGate } from './mcp/approval'
 import { createElectronAdapters } from './mcp/adapters'
 import { createCaptureBridge, enableDisplayMediaAutoGrant } from './mcp/capture'
@@ -22,6 +23,7 @@ import { installSecurity, installPermissionHandler } from './security'
 import { createTray } from './tray'
 import { createMainWindow } from './window'
 import { createRunsClient } from './hermes/client'
+import { createSessionManager } from './hermes/session'
 import { createTtsClient } from './tts/client'
 import { FILLER_DIR, createFillerLibrary } from './voice/filler'
 import { createSpeechPipeline } from './voice/pipeline'
@@ -29,6 +31,15 @@ import { createTranslator } from './voice/translator'
 import { createUtilityBridge } from './voice/utility-bridge'
 
 const log = createLogger('main')
+/** 收音側（開口、探測、打斷、輪次結算、語音效能）→ `logs/voice/`。 */
+const voiceLog = createLogger('voice')
+/** 回覆側（一輪的開始與結束、翻譯、TTS、工具、首音延遲）→ `logs/reply/`。 */
+const replyLog = createLogger('reply')
+
+/** 打包後專案目錄唯讀，改放 userData（同 `.env` 的位置規則，見 `env.ts`）。 */
+const logFile = createLogFile({
+  dir: path.join(app.isPackaged ? app.getPath('userData') : projectRootFromMainDir(__dirname), 'logs')
+})
 
 /** 翻譯提示詞（相對資產根目錄）。缺檔時語音軌停用，不擋啟動。 */
 const TRANSLATE_PROMPT_PATH = ['prompts', 'zh-to-ja-voice.md']
@@ -36,7 +47,8 @@ const TRANSLATE_PROMPT_PATH = ['prompts', 'zh-to-ja-voice.md']
 function fail(message: string): void {
   log.error(message)
   dialog.showErrorBox('Hermes Live2D 啟動失敗', message)
-  app.exit(1)
+  // app.exit 不等非同步工作，先讓這筆錯誤落檔。
+  void logFile.flush().finally(() => app.exit(1))
 }
 
 function errorMessage(error: unknown): string {
@@ -61,6 +73,8 @@ function loadTranslatePrompt(): string | null {
 }
 
 function start(): void {
+  void logFile.prune()
+
   let config: AppConfig
   try {
     config = loadConfig()
@@ -119,14 +133,17 @@ function start(): void {
   const tts = createTtsClient(config.tts)
   // 翻譯設定與提示詞都齊了才跑語音軌；少一個就退回「只顯示中文泡泡」。
   const translate =
-    config.translate !== null && prompt !== null ? createTranslator(config.translate, { systemPrompt: prompt }) : null
+    config.translate !== null && prompt !== null ? createTranslator(config.translate, { systemPrompt: prompt, log: replyLog }) : null
   const speech = createSpeechPipeline({
     hermes,
+    session: createSessionManager({ log: replyLog }),
     translate,
     tts,
     mode: () => hub.mode,
     sink: hub,
-    log,
+    log: replyLog,
+    voiceLog,
+    playbackLog: createLogger('playback'),
     fillers: createFillerLibrary({ dir: resolveResourcePath('assets', FILLER_DIR), log })
   })
 
@@ -135,11 +152,12 @@ function start(): void {
   const voice = createUtilityBridge({
     scriptPath: path.join(__dirname, 'utility.js'),
     modelsRoot: resolveResourcePath('models'),
-    log,
+    log: voiceLog,
+    systemLog: log,
     hub,
     mode: () => hub.mode,
     onSubmit: (text) => {
-      void speech.sendText(text)
+      void speech.sendText(text, 'voice')
     },
     // S7 Barge-in：VAD 持續人聲就把這一輪作廢。沒有進行中的輪次時 `interrupt()` 是 no-op，
     // 所以閒置時開口說話不會有任何副作用。
@@ -156,6 +174,7 @@ function start(): void {
     reportPlayback: (report) => {
       speech.reportPlayback(report)
     },
+    reportPlaybackFailure: (report) => speech.reportPlaybackFailure(report),
     listen: () => voice.start(),
     pushPcm: (samples) => voice.feed(samples),
     bargeIn: () => voice.bargeIn(),
@@ -202,10 +221,15 @@ function start(): void {
   })
 }
 
+setLogSink(logFile.write)
+
 // 自訂協定的 privileges 一定要在 ready 之前登記。
 registerAssetScheme()
 
-app.whenReady().then(start)
+app
+  .whenReady()
+  .then(start)
+  .catch((error: unknown) => fail(errorMessage(error)))
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

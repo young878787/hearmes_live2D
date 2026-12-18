@@ -119,12 +119,14 @@ export interface TurnDetectorOptions {
  *   `idle` →（VAD 偵測到說話）`listening`
  *   `listening` →（VAD 交出完整段）觸發一次探測
  *     - 機率 > 門檻 → `complete('model')`
- *     - 講太短 → 不探測，等靜音累積
+ *     - 講太短 → 不探測，靜音超過 `fallbackSilenceMs` → `complete('too-short')`
  *     - 靜音超過硬上限 → `complete('silence-timeout')`
  *     - 模型缺席 → 靜音超過 `fallbackSilenceMs` → `complete('fallback-silence')`
  *
  * 為什麼探測要 cooldown：一次停頓裡 VAD 可能交好幾段（句子中間的逗號），
  * 每段都打一次 8 秒窗的模型太浪費；cooldown 期間只更新計時、不重複推論。
+ *
+ * 探測是非同步的：等結果的期間又開口或已經換輪，那次結果就作廢（`activity`、`turn`）。
  */
 export class TurnDetector {
   private readonly now: Clock
@@ -144,6 +146,12 @@ export class TurnDetector {
   private speechMs = 0
   /** 最後一次知道「還在講」的時間（毫秒）。 */
   private lastSpeechMs = 0
+  /** 目前這段開始前的 `lastSpeechMs`；`null`＝這段是本輪第一段。只有語氣詞的段要退回這個值。 */
+  private beforeSegmentMs: number | null = null
+  /** 每次偵測到人聲就加一；探測前後不同代表等結果時又開口了。 */
+  private activity = 0
+  /** 每次 `reset()` 就加一；探測前後不同代表已經換輪。 */
+  private turn = 0
   /** 上次探測的時間（毫秒）；`-Infinity` 表示還沒探過。 */
   private lastProbeMs = -Infinity
   /** 探測是否進行中（避免同一次停頓重入）。 */
@@ -164,13 +172,33 @@ export class TurnDetector {
     this.hardTimeoutMs = options.hardTimeoutMs ?? TURN_HARD_TIMEOUT_MS
   }
 
-  /** VAD 偵測到「開始說話」。新的一輪從這裡起算。 */
+  /** VAD 偵測到「開始說話」。本輪第一次呼叫時開新的一輪，之後是同一輪接著講。 */
   markSpeechStart(atMs?: number): void {
-    if (this.listening || this.done) return
+    if (this.done) return
     const t = atMs ?? this.now()
-    this.listening = true
-    this.speechMs = 0
-    this.lastSpeechMs = t
+    this.beforeSegmentMs = this.listening ? this.lastSpeechMs : null
+    if (!this.listening) {
+      this.listening = true
+      this.speechMs = 0
+    }
+    this.markSpeechActive(t)
+  }
+
+  /** VAD 仍偵測到人聲：靜音從現在重新起算。管線每收一塊音訊就呼叫一次。 */
+  markSpeechActive(atMs?: number): void {
+    if (!this.listening || this.done) return
+    this.activity += 1
+    this.lastSpeechMs = atMs ?? this.now()
+  }
+
+  /**
+   * 剛結束的這段只有語氣詞或沒有字：不累計時長，靜音從前一段結束繼續算。
+   * 本輪還沒有有效的段時，從這段結束起算，讓這輪照短句的規則收掉。
+   */
+  discardSpeechSegment(): void {
+    if (!this.listening || this.done) return
+    if (this.beforeSegmentMs !== null) this.lastSpeechMs = this.beforeSegmentMs
+    this.beforeSegmentMs = null
   }
 
   /**
@@ -198,6 +226,12 @@ export class TurnDetector {
       return
     }
 
+    // 太短不探測（見 maybeProbe），不必等到硬上限。
+    if (this.speechMs < this.minSpeechMs && silenceMs >= this.fallbackSilenceMs) {
+      this.complete('too-short', null)
+      return
+    }
+
     // 模型缺席時只能用靜音門檻判斷講完沒（總體計畫 §2.1 第 4 點的降級路徑）。
     if (!this.probe) {
       if (silenceMs >= this.fallbackSilenceMs) this.complete('fallback-silence', null)
@@ -218,6 +252,8 @@ export class TurnDetector {
     this.listening = false
     this.speechMs = 0
     this.lastSpeechMs = 0
+    this.beforeSegmentMs = null
+    this.turn += 1
     this.lastProbeMs = -Infinity
     this.probing = false
     this.done = false
@@ -241,16 +277,19 @@ export class TurnDetector {
 
     this.lastProbeMs = atMs
     this.probing = true
-    let probability: number
+    const { activity, turn } = this
+    let probability: number | null
     try {
       probability = await this.probe(this.tail())
     } catch {
       // 推論失敗不該讓整輪卡住：當成「沒講完」，繼續等靜音門檻。
-      this.probing = false
-      return
+      probability = null
     }
+    // 已經換輪：`probing` 屬於新的一輪，不能動。
+    if (turn !== this.turn) return
     this.probing = false
-    if (this.done) return
+    // 等結果時又開口：這次看到的音訊已經過期。
+    if (this.done || probability === null || activity !== this.activity) return
 
     this.onEvent({ type: 'probe', probability, speechMs: this.speechMs })
     if (probability > this.threshold) {

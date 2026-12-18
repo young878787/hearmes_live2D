@@ -413,3 +413,135 @@ describe('TurnDetector：結算後的行為', () => {
     expect(h.events).toHaveLength(0)
   })
 })
+
+describe('TurnDetector：講話途中不結算', () => {
+  it('A1「沒講完」後接著講：講話期間沒有探測、沒有 complete', async () => {
+    const h = makeHarness({ probability: 0.1 })
+    h.detector.markSpeechStart()
+    h.detector.markSpeechSegment(1200)
+    await flush()
+    expect(h.probeCalls).toHaveLength(1)
+
+    h.clock.advance(200)
+    h.detector.markSpeechStart()
+    for (let i = 0; i < 80; i += 1) {
+      h.clock.advance(100)
+      h.detector.markSpeechActive()
+      h.detector.tick()
+    }
+    await flush()
+    expect(h.probeCalls).toHaveLength(1)
+    expect(completes(h.events)).toHaveLength(0)
+  })
+
+  it('A2 連續講 10 秒沒有 VAD 段：不會 silence-timeout', () => {
+    const h = makeHarness()
+    h.detector.markSpeechStart()
+    for (let i = 0; i < 100; i += 1) {
+      h.clock.advance(100)
+      h.detector.markSpeechActive()
+      h.detector.tick()
+    }
+    expect(completes(h.events)).toHaveLength(0)
+  })
+
+  /** 探測結果由測試決定何時回來。 */
+  function pendingProbe() {
+    const clock = makeClock()
+    const events: TurnEvent[] = []
+    const answers: Array<(probability: number) => void> = []
+    const detector = new TurnDetector({
+      now: clock.now,
+      probe: () => new Promise((resolve) => answers.push(resolve)),
+      tail: () => new Float32Array(10),
+      onEvent: (event) => events.push(event)
+    })
+    return { clock, events, answers, detector }
+  }
+
+  it('A3 探測中又開口，探測回 0.9 也不結算，之後仍可再探測', async () => {
+    const h = pendingProbe()
+    h.detector.markSpeechStart()
+    h.detector.markSpeechSegment(1200)
+    h.clock.advance(100)
+    h.detector.markSpeechStart()
+    h.answers[0](0.9)
+    await flush()
+    expect(h.events).toEqual([])
+
+    h.clock.advance(1000)
+    h.detector.markSpeechSegment(900)
+    expect(h.answers).toHaveLength(2)
+    h.answers[1](0.9)
+    await flush()
+    expect(completes(h.events)).toEqual([{ type: 'complete', reason: 'model', probability: 0.9 }])
+  })
+
+  it('A3 探測中換輪，舊結果不結算新的一輪，也不解除新探測的重入鎖', async () => {
+    const h = pendingProbe()
+    h.detector.markSpeechStart()
+    h.detector.markSpeechSegment(1200)
+    h.detector.reset()
+    h.clock.advance(1000)
+    h.detector.markSpeechStart()
+    h.detector.markSpeechSegment(1200)
+    expect(h.answers).toHaveLength(2)
+
+    h.answers[0](0.9)
+    await flush()
+    expect(h.events).toEqual([])
+    h.clock.advance(1000)
+    h.detector.tick()
+    expect(h.answers).toHaveLength(2)
+  })
+})
+
+describe('TurnDetector：短句與語氣詞', () => {
+  it('A4 300ms 短句：靜音 1.5 秒以 too-short 結算，不探測', async () => {
+    const h = makeHarness()
+    h.detector.markSpeechStart()
+    h.detector.markSpeechSegment(300)
+    h.clock.advance(1400)
+    h.detector.tick()
+    expect(completes(h.events)).toHaveLength(0)
+
+    h.clock.advance(100)
+    h.detector.tick()
+    await flush()
+    expect(completes(h.events)).toEqual([{ type: 'complete', reason: 'too-short', probability: null }])
+    expect(h.probeCalls).toHaveLength(0)
+  })
+
+  it('A5 句子後接一段語氣詞：計時從句子結束起算', () => {
+    const h = makeHarness({ probability: 0.1, probeCooldownMs: 99_999 })
+    h.detector.markSpeechStart()
+    h.detector.markSpeechSegment(1200)
+
+    h.clock.advance(3000)
+    h.detector.markSpeechStart()
+    h.clock.advance(300)
+    h.detector.markSpeechActive()
+    h.detector.discardSpeechSegment()
+
+    h.clock.advance(2600) // 句子結束後 5900ms
+    h.detector.tick()
+    expect(completes(h.events)).toHaveLength(0)
+    h.clock.advance(100) // 滿 6000ms
+    h.detector.tick()
+    expect(completes(h.events)).toEqual([{ type: 'complete', reason: 'silence-timeout', probability: null }])
+  })
+
+  it('整輪只有語氣詞：從語氣詞結束起算 1.5 秒以 too-short 收掉', () => {
+    const h = makeHarness()
+    h.detector.markSpeechStart()
+    h.clock.advance(2000)
+    h.detector.markSpeechActive()
+    h.detector.discardSpeechSegment()
+    h.detector.tick()
+    expect(completes(h.events)).toHaveLength(0)
+
+    h.clock.advance(1500)
+    h.detector.tick()
+    expect(completes(h.events)).toEqual([{ type: 'complete', reason: 'too-short', probability: null }])
+  })
+})

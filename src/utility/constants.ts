@@ -8,13 +8,13 @@
 
 import { join } from 'node:path'
 
-// 取樣率、PCM 塊長、模型根目錄環境變數與 Barge-in 門檻的正本在 `@shared/constants`
+// 取樣率、PCM 塊長與模型根目錄環境變數的正本在 `@shared/constants`
 // （Renderer 與 Main 也要用，依賴方向不允許 utility import main），
 // 這裡先 import 再重新匯出：`export … from` 不會在本地建立綁定，
 // 而下面的 `resolveModelsRoot()` 要用 `MODELS_ROOT_ENV` 當預設值。
-import { BARGE_IN_SPEECH_MS, MODELS_ROOT_ENV, PCM_CHUNK_SAMPLES, PCM_FLOAT32, SAMPLE_RATE } from '@shared/constants'
+import { MODELS_ROOT_ENV, PCM_CHUNK_SAMPLES, PCM_FLOAT32, SAMPLE_RATE } from '@shared/constants'
 
-export { BARGE_IN_SPEECH_MS, MODELS_ROOT_ENV, PCM_CHUNK_SAMPLES, PCM_FLOAT32, SAMPLE_RATE }
+export { MODELS_ROOT_ENV, PCM_CHUNK_SAMPLES, PCM_FLOAT32, SAMPLE_RATE }
 
 // ── Silero VAD（總體計畫 §2.1 第 2 階段）───────────────────────────────
 
@@ -24,17 +24,18 @@ export { BARGE_IN_SPEECH_MS, MODELS_ROOT_ENV, PCM_CHUNK_SAMPLES, PCM_FLOAT32, SA
  */
 export const VAD_WINDOW_SAMPLES = 512
 
-/** 判定為人聲的最低後驗機率。 */
-export const VAD_THRESHOLD = 0.5
+/** 判定為人聲的最低後驗機率。調到 0.7 連「等一下」都偵測不到（2026-12-18 用合成語音實測）。 */
+export const VAD_THRESHOLD = 0.6
 
 /** 語句前後至少要有多少音訊才算一段語音（秒）。太短的咳嗽不會觸發。 */
 export const VAD_MIN_SPEECH_SEC = 0.25
 
 /**
  * 多短的靜音就把語句切開（秒）。這個值同時決定「短停頓」的偵測粒度：
- * 設定越小，pipeline 越快拿到語句邊界去跑 Smart Turn。
+ * 設定越小，pipeline 越快拿到語句邊界去跑 Smart Turn，但句中換氣也會被切開：
+ * 門檻 0.6 配 0.25 秒時，Smart Turn 會在換氣處誤判講完，一句話被送出兩次。
  */
-export const VAD_MIN_SILENCE_SEC = 0.25
+export const VAD_MIN_SILENCE_SEC = 0.35
 
 /** 單句最長允許多長（秒）。超過就強制切開，避免串流記憶體無限成長。 */
 export const VAD_MAX_SPEECH_SEC = 30
@@ -51,6 +52,9 @@ export const ASR_FILES = {
   joiner: 'joiner.int8.onnx',
   tokens: 'tokens.txt'
 } as const
+
+/** VAD 沒有確認過的辨識文字，多久沒變化就丟掉（毫秒）。 */
+export const UNCONFIRMED_TEXT_MS = 2000
 
 /** Zipformer 串流模型的特徵維度（kaldi fbank）。 */
 export const ASR_FEATURE_DIM = 80

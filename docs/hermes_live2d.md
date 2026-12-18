@@ -53,7 +53,7 @@
    * 透過 `AudioWorklet` 將 16kHz 單聲道 PCM 音訊流低延遲推送至背景 Worker。
 2. **即時語音活動偵測 (Silero VAD)**
    * 在獨立執行緒運行 Silero VAD（ONNX），毫秒級判斷「是否有人聲」。
-   * **雙重職責**：一是在閒置時觸發開始錄音；二是在 Live2D 講話期間偵測到真人持續開口（例如 `> 200ms`）時，立即觸發 **Barge-in 打斷**。
+   * **雙重職責**：一是在閒置時觸發開始錄音；二是在 Live2D 講話期間偵測到人聲、而且串流 ASR 辨識出語氣詞以外的字時（[ADR 0010](decisions/0010-barge-in-needs-words.md)），立即觸發 **Barge-in 打斷**。
 3. **串流語音轉文字 (`Luigi/x-asr-zh-tw-en-streaming-ft75m`)**
    * 此模型為針對台灣繁體中文與英文夾雜（Code-switching）微調的 **Zipformer Streaming ASR**，提供 `int8.onnx` 權重。
    * 建議透過 `sherpa-onnx`（Node Native Addon 或輕量獨立子進程）在本機 CPU 即時串流解碼，邊講邊出字，使用者話剛說完時辨識結果幾乎同步完成（延遲 `< 100ms`）。

@@ -1,0 +1,20 @@
+id: hl2d-no-set-interval
+snapshots:
+  "const timer = setInterval(() => check(), 100)\n":
+    labels:
+    - source: setInterval(() => check(), 100)
+      style: primary
+      start: 14
+      end: 45
+  "globalThis.setInterval(poll, 500)\n":
+    labels:
+    - source: globalThis.setInterval(poll, 500)
+      style: primary
+      start: 0
+      end: 33
+  "this.timer = timers.setInterval(() => this.tick(), 40)\n":
+    labels:
+    - source: timers.setInterval(() => this.tick(), 40)
+      style: primary
+      start: 13
+      end: 54

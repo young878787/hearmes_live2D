@@ -110,6 +110,7 @@ if (config.apiKey !== null) headers.Authorization = `Bearer ${config.apiKey}`
 let ok = 0
 let failed = 0
 
+/* eslint-disable no-await-in-loop -- 一次性腳本，一次合成一句，不跟正式語音搶遠端 GPU */
 for (const item of todo) {
   const startedAt = Date.now()
   try {
@@ -136,6 +137,7 @@ for (const item of todo) {
     console.log(`  ❌ ${path.relative(root, item.file)}  ${reason}`)
   }
 }
+/* eslint-enable no-await-in-loop */
 
 console.log(`\n結果：成功 ${ok} 個、失敗 ${failed} 個、跳過 ${plan.length - todo.length} 個。`)
 if (failed > 0) process.exit(1)

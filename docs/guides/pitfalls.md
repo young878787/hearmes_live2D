@@ -20,6 +20,11 @@
 | `85e5b17` | 第二句起再也辨識不到字 | `finish()` 沒復位 `finalizing` | [`tests/utility/asr.test.ts`](../../tests/utility/asr.test.ts) |
 | `f31f5b6` | 翻譯 100% 失敗（回應沒有內容） | 推理模型把 `max_tokens` 花在推理，`content` 為 null | [`tests/voice/translator.test.ts`](../../tests/voice/translator.test.ts) |
 | `09c389c` | 只看到裙襬 | 用 `scale = 1`（模型原始像素）沒有初始取景 | [`tests/live2d/fit.test.ts`](../../tests/live2d/fit.test.ts) |
+| `d7bc496` | 長句講到一半就被送出，切成好幾輪 | 靜音起點只在開口與 VAD 出段時更新（例 13） | [`tests/utility/smart-turn.test.ts`](../../tests/utility/smart-turn.test.ts) |
+| `9b6a556` | 之前的字黏在下一句前面 | ASR 聽得到 VAD 不認的聲音，沒有段可以收尾（例 14） | [`tests/utility/pipeline.test.ts`](../../tests/utility/pipeline.test.ts) |
+| `68f9343` | 某一句卡住後再也沒有聲音 | 播放器只靠 `onended` 前進 | [`tests/audio/playback.test.ts`](../../tests/audio/playback.test.ts) |
+| `e204d19` | 打斷後遠端 run 停不掉、佔住名額 | 打斷中止了 `POST /v1/runs`，拿不到 `run_id` | [`tests/voice/pipeline/remote-stop.test.ts`](../../tests/voice/pipeline/remote-stop.test.ts) |
+| `2ed8b00` | Hermes 卡住時按停止，狀態停在「停止中」回不來 | 逾時計時器收到標頭就清掉，內容沒送完會永遠等（例 15） | [`tests/hermes/client.test.ts`](../../tests/hermes/client.test.ts) |
 | （資產） | 模型算繪到一半拋 `reading '0'` | Cubism Core 6.x 與引擎不相容 | — |
 
 ## 錯誤寫法 → 正確寫法
@@ -191,6 +196,54 @@ win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
 ```
 
 位置：[`src/main/window.ts`](../../src/main/window.ts)。`electron.d.ts` 的 `type` 只標成 `string`，要以實測為準：開著角色切到全螢幕 App，用 `CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly)` 確認 480×480 視窗在目前這一頁（完整指令見計畫 `2026-12-17-follow-current-space.md` §4）。擋：無（vitest 沒有 BrowserWindow，靠實機在場檢查）。
+
+### 13. 輪次判定：講話中要一直更新「最後在講話」的時間
+
+```ts
+// ❌ 只在開口與 VAD 出段時更新：長句沒有停頓就沒有段，
+//    講到一半靜音計時已經「超時」，11.6 秒的一句話被送出 3 次
+markSpeechStart(t) { if (this.listening) return; this.lastSpeechMs = t }
+
+// ✅ VAD 仍偵測到人聲的每一塊都更新；非同步探測回來時先確認沒有又開口、沒有換輪
+if (vad.isDetected()) detector.markSpeechActive(atMs)
+if (turn !== this.turn || activity !== this.activity) return
+```
+
+位置：[`src/utility/smart-turn.ts`](../../src/utility/smart-turn.ts)、[`src/utility/pipeline.ts`](../../src/utility/pipeline.ts)。擋：`tests/utility/smart-turn.test.ts`（A1～A5）。
+
+### 14. 串流 ASR 會聽到 VAD 不認的聲音，那些字要自己過期
+
+```ts
+// ❌ 只在 VAD 出段時收尾：音量小的「好」沒有段，8 秒後黏在下一句前面變成「好我想要…」
+for (const segment of segments) this.handleSegment(segment)
+
+// ✅ VAD 沒確認、2 秒沒變化就丟掉，並發一筆空的 asr:partial 清畫面
+if (!this.speaking && atMs - this.partialChangedAtMs >= UNCONFIRMED_TEXT_MS) asr.discard()
+```
+
+位置：[`src/utility/pipeline.ts`](../../src/utility/pipeline.ts)。擋：`tests/utility/pipeline.test.ts`（VAD 沒確認的文字會過期）。
+
+### 15. 網路請求的逾時要涵蓋到內容讀完
+
+```ts
+// ❌ fetch 在收到標頭時就 resolve，計時器跟著清掉；伺服器不送完內容就永遠等下去
+try {
+  response = await fetch(url, { signal: controller.signal })
+} finally {
+  clearTimeout(timer)
+}
+const data = await response.json()
+
+// ✅ 內容讀完才清計時器；中止同一個 signal，讀到一半也會停
+try {
+  const response = await fetch(url, { signal: controller.signal })
+  return await response.json()
+} finally {
+  clearTimeout(timer)
+}
+```
+
+位置：[`src/main/hermes/client.ts`](../../src/main/hermes/client.ts) 的 `send`。測逾時要有「標頭到了、內容卡住」的案例，只測「完全沒回應」看不出來。擋：`tests/hermes/client.test.ts`。
 
 ## 共通教訓
 

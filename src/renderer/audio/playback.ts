@@ -309,6 +309,8 @@ export class BubbleTyper {
     }
     const timers = this.timers ?? globalTimers()
     this.startedAtMs = this.now()
+    // 打字動畫的固定節拍，不是等狀態；打完或 stop() 就清掉。
+    // ast-grep-ignore: hl2d-no-set-interval
     this.timer = timers.setInterval(() => this.tick(), BUBBLE_TICK_MS)
   }
 
@@ -338,6 +340,9 @@ export const BUBBLE_TICK_MS = 33
 
 /** 嘴型／泡泡取樣間隔（毫秒）。約 30Hz：比 PixiJS 的 60fps 慢一倍，不拖渲染（北極星 ≥55fps）。 */
 export const MOUTH_TICK_MS = 33
+
+/** 超過音訊長度多久還沒收到 `onended` 就當成卡住（毫秒）：不處理的話後面的句子永遠不會播。 */
+export const PLAYBACK_STALL_MS = 3000
 
 /** AnalyserNode 的 FFT 窗長。2048 @48k ≈ 43ms，夠長到 RMS 不抖，又短到跟得上音節。 */
 export const ANALYSER_FFT_SIZE = 2048
@@ -375,6 +380,9 @@ export interface PlaybackStartInfo {
   queueMs: number
 }
 
+/** 哪一句；過場音的 `seq` 是 -1。 */
+export type PlaybackItemId = Pick<SpeechItem, 'epoch' | 'seq'>
+
 export interface SpeechPlayerOptions {
   host?: PlaybackHost
   /** 一句開始出聲。泡泡打字從這一刻起算；§1.7 的 (e) 時間戳也在這裡回報。 */
@@ -384,7 +392,9 @@ export interface SpeechPlayerOptions {
   /** 每次嘴型取樣（已平滑、已夾限）；接到 `stage.setMouth()`。 */
   onMouth?(shape: MouthShape): void
   /** 解碼或播放失敗。**不會**中斷佇列：這句跳過，繼續下一句。 */
-  onError?(error: Error): void
+  onError?(error: Error, item: PlaybackItemId): void
+  /** 看門狗：超過音訊長度＋{@link PLAYBACK_STALL_MS} 還沒播完，已停掉這句、改播下一句。 */
+  onStall?(item: PlaybackItemId): void
   /** 嘴型取樣間隔（毫秒）；預設 {@link MOUTH_TICK_MS}。 */
   tickMs?: number
 }
@@ -407,6 +417,8 @@ export interface SpeechPlayer {
 interface PlayingEntry {
   item: SpeechItem
   source: AudioBufferSourceLike
+  /** 到這個時間還沒收到 `onended` 就當成卡住。 */
+  deadlineMs: number
 }
 
 /**
@@ -454,12 +466,21 @@ export function createSpeechPlayer(options: SpeechPlayerOptions = {}): SpeechPla
       emitMouth(follower.reset())
       return
     }
+    if (host.now() >= current.deadlineMs) {
+      const { epoch, seq } = current.item
+      stopCurrent()
+      options.onStall?.({ epoch, seq })
+      playNext()
+      return
+    }
     analyser.getFloatTimeDomainData(scratch)
     emitMouth(follower.update(mouthFromRms(rmsOf(scratch))))
   }
 
   const startTick = (): void => {
     if (disposed || timer !== null) return
+    // 嘴型取樣的固定節拍，也是播放看門狗的時鐘；停播就清掉。
+    // ast-grep-ignore: hl2d-no-set-interval
     timer = host.setInterval(sample, tickMs)
   }
 
@@ -533,7 +554,8 @@ export function createSpeechPlayer(options: SpeechPlayerOptions = {}): SpeechPla
         const source = ctx.createBufferSource()
         source.buffer = buffer
         source.connect(analyser ?? ctx.destination)
-        const entry: PlayingEntry = { item, source }
+        const startedAtMs = host.now()
+        const entry: PlayingEntry = { item, source, deadlineMs: startedAtMs + buffer.duration * 1000 + PLAYBACK_STALL_MS }
         current = entry
         source.onended = () => {
           if (current !== entry) return
@@ -541,7 +563,6 @@ export function createSpeechPlayer(options: SpeechPlayerOptions = {}): SpeechPla
           starting = false
           playNext()
         }
-        const startedAtMs = host.now()
         source.start()
         startTick()
         options.onPlayStart?.({
@@ -553,7 +574,7 @@ export function createSpeechPlayer(options: SpeechPlayerOptions = {}): SpeechPla
           queueMs: Math.max(0, startedAtMs - item.receivedAtMs)
         })
       } catch (error) {
-        options.onError?.(error instanceof Error ? error : new Error(String(error)))
+        options.onError?.(error instanceof Error ? error : new Error(String(error)), { epoch: item.epoch, seq: item.seq })
       } finally {
         starting = false
         // 解碼失敗或中途過期時繼續往下一句走，不要卡住整條佇列。

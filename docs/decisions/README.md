@@ -9,21 +9,24 @@ ADR 只記「為什麼」。**現行規則看 `docs/guides/coding-style.md`、`d
 | 編號 | 標題 | 狀態 | 領域 | 被修改／取代 | 強制方式 |
 |---|---|---|---|---|---|
 | [0001](0001-docs-structure.md) | 文件結構 | 採用 | 文件 | — | — |
-| [0002](0002-project-ast-grep-rules.md) | 專案 ast-grep 規則：紅線與踩雷守門 | 採用 | lint | — | `rule:hl2d-*`（10 條）、`npm:test` |
+| [0002](0002-project-ast-grep-rules.md) | 專案 ast-grep 規則：紅線與踩雷守門 | 採用 | lint | 第 2 條被 0012 修改 | `rule:hl2d-*`（0002 的 10 條）、`npm:test` |
 | [0003](0003-electron-main-as-backend.md) | Electron 主程序兼任本機後端 | 採用 | 架構 | — | `rule:hl2d-renderer-no-main-import`、`rule:hl2d-renderer-no-network`、`rule:hl2d-onnx-only-in-utility`、`rule:hl2d-csp-no-unsafe-eval` |
 | [0004](0004-wireguard-network.md) | 跨機連線走 WireGuard | 採用 | 網路 | — | — |
 | [0005](0005-secrets-only-in-env.md) | 機密只放 `.env`，只有 Main 讀 | 採用 | 安全 | — | `rule:hl2d-renderer-no-main-import`、`test:tests/shared/env-schema.test.ts` |
 | [0006](0006-assets-out-of-repo.md) | 模型與授權資產不進版控 | 採用 | 授權 | — | — |
-| [0007](0007-japanese-voice-chinese-bubble.md) | 日文語音配中文泡泡的逐句管線 | 採用 | 語音 | — | `rule:hl2d-translate-body-reasoning-off`、`test:tests/voice/` |
+| [0007](0007-japanese-voice-chinese-bubble.md) | 日文語音配中文泡泡的逐句管線 | 採用 | 語音 | 第 3 條被 0012 修改 | `rule:hl2d-translate-body-reasoning-off`、`test:tests/voice/` |
 | [0008](0008-macos-panel-window.md) | macOS 寵物視窗建成 panel | 採用 | 視窗 | — | — |
 | [0009](0009-chat-bubble-and-log.md) | 對話用累加泡泡＋收合式紀錄，紀錄不存檔 | 採用 | 介面 | — | `test:tests/renderer/` |
+| [0010](0010-barge-in-needs-words.md) | 打斷要有人聲，而且辨識出語氣詞以外的字 | 採用 | 語音 | — | `test:tests/utility/pipeline.test.ts` |
+| [0011](0011-hermes-session-reuse.md) | 沿用同一個 Hermes session，閒置 6 小時才換新 | 採用 | 對話 | — | `test:tests/hermes/session.test.ts`、`test:tests/voice/pipeline/session.test.ts` |
+| [0012](0012-concurrency-rules.md) | 併發規則與 TTS 逾時後的處理 | 採用 | 併發 | — | `rule:hl2d-no-unbounded-promise-all`、`rule:hl2d-no-sleep`、`rule:hl2d-no-set-interval`、`rule:hl2d-no-sync-io`、`rule:hl2d-pure-modules`、`rule:hl2d-script-fetch-needs-signal`、`npm:lint`、`test:tests/voice/pipeline/tts-timeout.test.ts` |
 
 ## 引用寫法
 
 | 前綴 | 指的是 | 例 |
 |---|---|---|
 | `rule:` | ast-grep 規則 id（`rules/`） | `rule:subprocess-needs-timeout` |
-| `eslint:` | ESLint 自訂規則名 | `eslint:no-window-show` |
+| `eslint:` | ESLint 規則名（`eslint.config.mjs`） | `eslint:no-await-in-loop` |
 | `contract:` | `.importlinter` 的契約 | `contract:C1` |
 | `npm:` | `package.json` 的指令 | `npm:typecheck` |
 | `test:` | repo 裡的測試檔或目錄 | `test:tests/unit/test_x.py` |

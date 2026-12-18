@@ -1,0 +1,51 @@
+id: hl2d-pure-modules
+valid:
+  - |
+    export function split(text: string): string[] {
+      return text.split('。')
+    }
+  - |
+    export interface Api {
+      stop(): Promise<void>
+    }
+  - |
+    const now = options.now ?? (() => Date.now())
+  - |
+    import type { CueId } from '@shared/types'
+  - |
+    for (const line of lines) push(line)
+  - |
+    const asyncLabel = (name: string) => name
+invalid:
+  - |
+    export async function load(): Promise<void> {}
+  - |
+    const load = async () => 1
+  - |
+    class Loader {
+      private async load() {
+        return 1
+      }
+    }
+  - |
+    export async function* stream() {
+      yield 1
+    }
+  - |
+    const value = await load()
+  - |
+    for await (const chunk of stream) push(chunk)
+  - |
+    const done = new Promise<void>((resolve) => onDone(resolve))
+  - |
+    setTimeout(flush, 10)
+  - |
+    const response = fetch(url)
+  - |
+    const mod = import('electron')
+  - |
+    import { app } from 'electron'
+  - |
+    import { readFileSync } from 'node:fs'
+  - |
+    import fs from 'fs/promises'

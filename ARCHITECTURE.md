@@ -10,13 +10,13 @@ Hermes Live2D 桌面助手：本機 Electron 客戶端 ＋ 遠端 Hermes 大腦 
 | 首音延遲 | 中位數 ≤ 1.5 秒（文字送出／判定講完 → 第一句正式語音開始播放） | 計畫 §1.7 的 (a)～(e) 時間戳，R7 |
 | Live2D 幀率 | ≥ 55 fps（閒置與對話中） | R11 |
 | ASR 即時率 | RTF ≤ 0.5 | R5（utility log） |
-| 打斷反應 | 開口到停止播放 ≤ 300ms | R8 |
+| 打斷反應 | 辨識出內容到停止播放 ≤ 300ms（合成短詞的首字約 400～700ms，ADR 0010） | R8 |
 
 ## 程序分層
 
 | 程序 | 目錄 | 職責 | 禁止 |
 |---|---|---|---|
-| **Main**（本機後端） | `src/main/` | 讀 `.env`；Hermes Runs client（SSE）；斷句 → 翻譯 → 標籤校正 → TTS 的逐句管線；`epoch` 狀態機；Local MCP Server；視窗、托盤、穿透；IPC 中樞 | 不做 ONNX 推論、不渲染 |
+| **Main**（本機後端） | `src/main/` | 讀 `.env`；Hermes Runs client（SSE）；斷句 → 翻譯 → 標籤校正 → TTS 的逐句管線；`epoch` 狀態機；Local MCP Server；視窗、托盤、穿透；IPC 中樞；log 落檔（`logs/`） | 不做 ONNX 推論、不渲染 |
 | **Utility**（語音） | `src/utility/` | sherpa-onnx-node 的 Silero VAD＋串流 ASR；onnxruntime-node 的 Smart Turn | 不碰網路與機密；音訊一律經 Main 中繼 |
 | **Renderer**（透明視窗） | `src/renderer/` | PixiJS＋Live2D 渲染與嘴型；`getUserMedia`（AEC3）收音；播放與泡泡同步；對話紀錄（只在記憶體）；alpha 命中測試 | 拿不到機密、不打網路（CSP `connect-src 'self' asset:`，`asset:` 是 Main 註冊的本機檔案協定） |
 | **共用** | `src/shared/` | 型別、常數、`.env` 契約、IPC 契約、utility 的 MessagePort 契約、CSP、logger | 純資料與純函式，不 import `electron`、不做 IO |
@@ -39,7 +39,7 @@ Hermes SSE（中文串流）
               同時以「字數 ÷ 音長」打出中文泡泡
 ```
 
-任何一段失敗或逾時（8 秒）：這句不出聲，中文泡泡照樣顯示，直接下一句。
+任何一段失敗或逾時（8 秒）：這句不出聲，中文泡泡照樣顯示，直接下一句。TTS 逾時一次，這一輪後面的句子就不再合成，下一輪恢復。
 
 輸入（麥克風 → 一整輪文字）：
 
@@ -72,3 +72,6 @@ Renderer：getUserMedia（AEC3）→ AudioWorklet 切 100ms 塊（16k mono float
 - [0007](docs/decisions/0007-japanese-voice-chinese-bubble.md) 日文語音＋中文泡泡管線
 - [0008](docs/decisions/0008-macos-panel-window.md) macOS 寵物視窗建成 panel
 - [0009](docs/decisions/0009-chat-bubble-and-log.md) 累加泡泡＋收合式紀錄，紀錄不存檔
+- [0010](docs/decisions/0010-barge-in-needs-words.md) 打斷要有人聲，而且辨識出語氣詞以外的字
+- [0011](docs/decisions/0011-hermes-session-reuse.md) 沿用同一個 Hermes session，閒置 6 小時才換新
+- [0012](docs/decisions/0012-concurrency-rules.md) 併發規則與 TTS 逾時後的處理

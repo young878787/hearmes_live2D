@@ -44,6 +44,16 @@ export interface PlaybackStartReport {
   queueMs: number
 }
 
+/** Renderer 回報某一句播放出問題，只用來記 log 與判斷整段播完了沒。 */
+export interface PlaybackFailureReport {
+  epoch: number
+  /** 過場音是 -1。 */
+  seq: number
+  /** `error`＝解碼或播放失敗，這句沒有聲音；`stall`＝超過時限還沒播完，已跳下一句。 */
+  kind: 'error' | 'stall'
+  message: string
+}
+
 /** 需要使用者確認的動作（MCP 工具、Hermes approval）。 */
 export interface ApprovalRequest {
   id: string
@@ -134,6 +144,8 @@ export interface HermesApi {
   resolveCapture(result: CaptureResult): Promise<void>
   /** 回報開始播放（§1.7 的 `playedMs`）；只有第一句有意義，Main 會自己忽略重複回報。 */
   reportPlaybackStart(report: PlaybackStartReport): Promise<void>
+  /** 回報播放失敗或卡住。 */
+  reportPlaybackFailure(report: PlaybackFailureReport): Promise<void>
 
   /**
    * 開始聆聽（S4）：Main 起 utility process 並開始收音訊。重複呼叫是 no-op。

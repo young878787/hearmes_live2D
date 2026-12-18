@@ -7,6 +7,7 @@ import {
   type FetchInit,
   type FetchResponse,
   type HermesFetch,
+  type RunsClient,
   type TimerClock,
   type TimerHandle
 } from '../../src/main/hermes/client'
@@ -338,24 +339,6 @@ describe('createRunsClient：事件串流', () => {
     expect(events).toHaveLength(1)
     expect(reads).toBe(1)
   })
-
-  it('currentRunId 在迭代中有值、結束後是 null', async () => {
-    const { fetch } = routeFetch((call) =>
-      call.url.endsWith('/v1/runs')
-        ? jsonResponse(202, { run_id: 'run_9', status: 'started' })
-        : sseResponse(['data: {"event":"run.completed","run_id":"run_9"}\n\n'])
-    )
-    const client = createRunsClient(CONFIG, { fetch })
-    expect(client.currentRunId()).toBe(null)
-
-    const seen: (string | null)[] = []
-    for await (const event of client.run('hi')) {
-      seen.push(client.currentRunId())
-      expect(event.type).toBe('run.completed')
-    }
-    expect(seen).toEqual(['run_9'])
-    expect(client.currentRunId()).toBe(null)
-  })
 })
 
 describe('createRunsClient：HTTP 錯誤分類', () => {
@@ -447,6 +430,57 @@ describe('createRunsClient：逾時', () => {
     const [handle] = timers.keys()
     fire(handle)
     await expect(promise).rejects.toMatchObject({ kind: 'timeout' })
+  })
+
+  /** 標頭到了、內容卻一直沒送完；只有請求被中止時才失敗（真的 fetch 也是這樣）。 */
+  function stuckBody(status: number, signal?: AbortSignal): FetchResponse {
+    const stuck = (): Promise<never> =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('AbortError')), { once: true })
+      })
+    return { status, ok: status >= 200 && status < 300, json: stuck, text: stuck, body: null }
+  }
+
+  /** 送出請求、等標頭到了再讓計時器到點，回傳請求的結局。 */
+  async function settleStuckBody(status: number, act: (client: RunsClient) => Promise<unknown>): Promise<unknown> {
+    const { clock, timers, fire } = manualClock()
+    const { fetch } = routeFetch((call) => stuckBody(status, call.init.signal))
+    const pending = act(createRunsClient(CONFIG, { fetch, clock })).catch((error: unknown) => error)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(timers.size).toBe(1)
+    const [handle] = timers.keys()
+    fire(handle)
+    const result = await pending
+    expect(timers.size).toBe(0)
+    return result
+  }
+
+  it('建立 run 只收到標頭、內容卡住 → timeout', async () => {
+    const error = await settleStuckBody(202, (client) => client.startRun('hi'))
+    expect(error).toMatchObject({ kind: 'timeout' })
+  })
+
+  it('health 的內容卡住：時限到就回報逾時', async () => {
+    const health = await settleStuckBody(200, (client) => client.health())
+    expect(health).toEqual({ ok: false, status: null, detail: expect.stringContaining('逾時') })
+  })
+
+  it.each([
+    ['stop', (client: RunsClient) => client.stop('run_1')],
+    ['approve', (client: RunsClient) => client.approve('run_1', 'prompt_9', 'once')]
+  ])('%s 的內容卡住：2xx 就是收下了，時限到就結束、不算失敗', async (_name, act) => {
+    await expect(settleStuckBody(200, act)).resolves.toBeUndefined()
+  })
+
+  it.each([
+    ['startRun', (client: RunsClient) => client.startRun('hi')],
+    ['stop', (client: RunsClient) => client.stop('run_1')],
+    ['approve', (client: RunsClient) => client.approve('run_1', 'prompt_9', 'once')],
+    ['events', (client: RunsClient) => collect(client.events('run_1'))]
+  ])('%s 收到非 2xx、錯誤內容卡住：時限到照 HTTP 狀態回報', async (_name, act) => {
+    const error = await settleStuckBody(503, act)
+    expect(error).toMatchObject({ kind: 'server', status: 503 })
   })
 
   it('事件串流拿不到回應標頭 → connect 逾時', async () => {
@@ -574,6 +608,26 @@ describe('createRunsClient：stop 與 approval', () => {
 })
 
 describe('createRunsClient：呼叫端中斷', () => {
+  it('H1 建立 run 的途中中斷：不中止 POST，拿到 run id 就通知，不再訂閱事件', async () => {
+    let respond!: (response: FetchResponse) => void
+    const { fetch, calls } = routeFetch(() => new Promise<FetchResponse>((resolve) => (respond = resolve)))
+    const client = createRunsClient(CONFIG, { fetch })
+    const controller = new AbortController()
+    const started: string[] = []
+
+    const iterator = client
+      .run('hi', { signal: controller.signal, onStarted: (runId) => started.push(runId) })
+      [Symbol.asyncIterator]()
+    const first = iterator.next()
+    controller.abort()
+    expect(calls[0].init.signal?.aborted).toBe(false)
+
+    respond(jsonResponse(202, { run_id: 'r' }))
+    await expect(first).resolves.toEqual({ done: true, value: undefined })
+    expect(started).toEqual(['r'])
+    expect(calls).toHaveLength(1)
+  })
+
   it('barge-in 中止迭代：靜默結束、不擲錯', async () => {
     let stream!: ControllableStream
     const { fetch, calls } = routeFetch((call) => {
@@ -591,7 +645,6 @@ describe('createRunsClient：呼叫端中斷', () => {
     controller.abort()
 
     await expect(first).resolves.toEqual({ done: true, value: undefined })
-    expect(client.currentRunId()).toBe(null)
     expect(calls.length).toBeGreaterThanOrEqual(2)
   })
 })

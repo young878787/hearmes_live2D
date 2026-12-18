@@ -77,6 +77,9 @@ const MANUAL = [
   }
 ]
 
+/** 多久沒收到資料就放棄那個檔案（毫秒）；只看有沒有進度，慢慢下載的大檔不受影響。 */
+const STALL_TIMEOUT_MS = 60_000
+
 const ASR_LICENSE_NOTE =
   'ASR 模型 Luigi/x-asr-zh-tw-en-streaming-ft75m 是研究模型，上游聲明「未經 rights-clean 語料重訓不得用於商業部署」，使用前請自行確認授權。'
 
@@ -99,8 +102,12 @@ async function download(asset) {
   }
 
   mkdirSync(path.dirname(target), { recursive: true })
+  const controller = new AbortController()
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`${STALL_TIMEOUT_MS / 1000} 秒沒有收到資料，放棄下載`))
+  }, STALL_TIMEOUT_MS)
   try {
-    const response = await fetch(asset.url, { redirect: 'follow' })
+    const response = await fetch(asset.url, { redirect: 'follow', signal: controller.signal })
     if (!response.ok || response.body === null) {
       console.log(`  ❌ ${asset.file}：HTTP ${response.status}`)
       return 'failed'
@@ -111,7 +118,16 @@ async function download(asset) {
       console.log(`  ⚠️  ${asset.file} 伺服器回 ${mib(declared)}，與記錄的 ${mib(asset.size)} 不同（上游可能換版）`)
     }
 
-    await pipeline(response.body, createWriteStream(part))
+    await pipeline(
+      response.body,
+      async function* (chunks) {
+        for await (const chunk of chunks) {
+          timer.refresh()
+          yield chunk
+        }
+      },
+      createWriteStream(part)
+    )
     renameSync(part, target)
     console.log(`  ✅ ${asset.file}（${mib(statSync(target).size)}）`)
     return 'downloaded'
@@ -119,6 +135,8 @@ async function download(asset) {
     if (existsSync(part)) unlinkSync(part)
     console.log(`  ❌ ${asset.file}：${error instanceof Error ? error.message : String(error)}`)
     return 'failed'
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -170,6 +188,7 @@ for (const group of groups) {
       }
       continue
     }
+    // eslint-disable-next-line no-await-in-loop -- 檔案大，一次下載一個，進度也好讀
     if ((await download(asset)) === 'failed') failed += 1
   }
   const license = ASSETS[group][0].license

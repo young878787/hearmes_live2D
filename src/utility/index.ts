@@ -20,7 +20,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { asrPathsFromDir, loadSherpaAsr, AsrSession } from './asr'
-import { BARGE_IN_SPEECH_MS, MODELS_ROOT_ENV, MODEL_DIRS, resolveModelsRoot } from './constants'
+import { MODELS_ROOT_ENV, MODEL_DIRS, resolveModelsRoot } from './constants'
 import { WINDOW_SAMPLES } from './mel'
 import { VoicePipeline } from './pipeline'
 import { isOutboundMessage, readPcmChunk } from '@shared/utility-protocol'
@@ -144,8 +144,7 @@ export async function startUtility(
     tail,
     detector,
     lastTurnMs: () => lastTurnMs,
-    now: () => Date.now(),
-    sustainedSpeechMs: BARGE_IN_SPEECH_MS
+    now: () => Date.now()
   })
   forward = (event) => pipeline.handleTurnEvent(event)
 
@@ -194,6 +193,8 @@ export async function startUtility(
   // Node 風格的 port 不 start() 就不派發訊息，漏這行會「送了但永遠收不到」。
   port.start()
 
+  // 靜音計時要在沒有新音訊時也往前走，不是等狀態；下面的收尾函式會清掉。
+  // ast-grep-ignore: hl2d-no-set-interval
   const timer = setInterval(() => pipeline.tick(), TICK_INTERVAL_MS)
   // 不要為了 tick 吊住 event loop。
   timer.unref()

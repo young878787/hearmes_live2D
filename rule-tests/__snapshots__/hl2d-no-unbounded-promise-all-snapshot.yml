@@ -1,0 +1,106 @@
+id: hl2d-no-unbounded-promise-all
+snapshots:
+  "await Promise.all([...sessions.values()].map(close))\n":
+    labels:
+    - source: Promise.all([...sessions.values()].map(close))
+      style: primary
+      start: 6
+      end: 52
+    - source: Promise.all
+      style: secondary
+      start: 6
+      end: 17
+    - source: map
+      style: secondary
+      start: 41
+      end: 44
+    - source: "[...sessions.values()].map"
+      style: secondary
+      start: 18
+      end: 44
+    - source: "[...sessions.values()].map(close)"
+      style: secondary
+      start: 18
+      end: 51
+    - source: "[...sessions.values()].map(close)"
+      style: secondary
+      start: 18
+      end: 51
+  "await Promise.all(names.map(async (name) => readFile(name)))\n":
+    labels:
+    - source: Promise.all(names.map(async (name) => readFile(name)))
+      style: primary
+      start: 6
+      end: 60
+    - source: Promise.all
+      style: secondary
+      start: 6
+      end: 17
+    - source: map
+      style: secondary
+      start: 24
+      end: 27
+    - source: names.map
+      style: secondary
+      start: 18
+      end: 27
+    - source: names.map(async (name) => readFile(name))
+      style: secondary
+      start: 18
+      end: 59
+    - source: names.map(async (name) => readFile(name))
+      style: secondary
+      start: 18
+      end: 59
+  "const all = Promise.all<string>(names.map<Promise<string>>((name) => read(name)))\n":
+    labels:
+    - source: Promise.all<string>(names.map<Promise<string>>((name) => read(name)))
+      style: primary
+      start: 12
+      end: 81
+    - source: Promise.all
+      style: secondary
+      start: 12
+      end: 23
+    - source: map
+      style: secondary
+      start: 38
+      end: 41
+    - source: names.map
+      style: secondary
+      start: 32
+      end: 41
+    - source: names.map<Promise<string>>((name) => read(name))
+      style: secondary
+      start: 32
+      end: 80
+    - source: names.map<Promise<string>>((name) => read(name))
+      style: secondary
+      start: 32
+      end: 80
+  "const results = await Promise.allSettled(urls.map((url) => fetch(url)))\n":
+    labels:
+    - source: Promise.allSettled(urls.map((url) => fetch(url)))
+      style: primary
+      start: 22
+      end: 71
+    - source: Promise.allSettled
+      style: secondary
+      start: 22
+      end: 40
+    - source: map
+      style: secondary
+      start: 46
+      end: 49
+    - source: urls.map
+      style: secondary
+      start: 41
+      end: 49
+    - source: urls.map((url) => fetch(url))
+      style: secondary
+      start: 41
+      end: 70
+    - source: urls.map((url) => fetch(url))
+      style: secondary
+      start: 41
+      end: 70

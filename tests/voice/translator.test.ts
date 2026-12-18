@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { TranslateConfig } from '@shared/env-schema'
 import {
   buildTranslateBody,
@@ -102,6 +102,28 @@ describe('extractCompletionContent', () => {
     expect(() => extractCompletionContent({ choices: [] })).toThrow('沒有內容')
     expect(() => extractCompletionContent({ choices: [{ message: { content: '  ' } }] })).toThrow('沒有內容')
     expect(() => extractCompletionContent({ choices: [{ message: { content: null } }] })).toThrow('沒有內容')
+  })
+})
+
+describe('createTranslator：輸出被截斷', () => {
+  it('finish_reason 是 length 時記 WARN（只記字數），其他不記', async () => {
+    const warn = vi.fn()
+    const log = { info: vi.fn(), warn, error: vi.fn() }
+    for (const finishReason of ['length', 'stop']) {
+      const translator = createTranslator(CONFIG, {
+        systemPrompt: SYSTEM_PROMPT,
+        log,
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ choices: [{ finish_reason: finishReason, message: { content: '[calm]こんにちは' } }] }),
+          text: async () => ''
+        })
+      })
+      await translator.translate('你好。', { emotion: null, previous: [] })
+    }
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(warn.mock.calls[0])).not.toContain('你好')
   })
 })
 

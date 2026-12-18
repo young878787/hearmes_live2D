@@ -1,0 +1,114 @@
+id: hl2d-pure-modules
+snapshots:
+  "class Loader {\n  private async load() {\n    return 1\n  }\n}\n":
+    labels:
+    - source: |-
+        private async load() {
+            return 1
+          }
+      style: primary
+      start: 17
+      end: 56
+  "const done = new Promise<void>((resolve) => onDone(resolve))\n":
+    labels:
+    - source: new Promise<void>((resolve) => onDone(resolve))
+      style: primary
+      start: 13
+      end: 60
+    - source: Promise
+      style: secondary
+      start: 17
+      end: 24
+  "const load = async () => 1\n":
+    labels:
+    - source: async () => 1
+      style: primary
+      start: 13
+      end: 26
+  "const mod = import('electron')\n":
+    labels:
+    - source: import('electron')
+      style: primary
+      start: 12
+      end: 30
+    - source: import
+      style: secondary
+      start: 12
+      end: 18
+  "const response = fetch(url)\n":
+    labels:
+    - source: fetch(url)
+      style: primary
+      start: 17
+      end: 27
+    - source: fetch
+      style: secondary
+      start: 17
+      end: 22
+  "const value = await load()\n":
+    labels:
+    - source: await load()
+      style: primary
+      start: 14
+      end: 26
+  "export async function load(): Promise<void> {}\n":
+    labels:
+    - source: "async function load(): Promise<void> {}"
+      style: primary
+      start: 7
+      end: 46
+  "export async function* stream() {\n  yield 1\n}\n":
+    labels:
+    - source: |-
+        async function* stream() {
+          yield 1
+        }
+      style: primary
+      start: 7
+      end: 45
+  "for await (const chunk of stream) push(chunk)\n":
+    labels:
+    - source: for await (const chunk of stream) push(chunk)
+      style: primary
+      start: 0
+      end: 45
+  "import fs from 'fs/promises'\n":
+    labels:
+    - source: import fs from 'fs/promises'
+      style: primary
+      start: 0
+      end: 28
+    - source: "'fs/promises'"
+      style: secondary
+      start: 15
+      end: 28
+  "import { app } from 'electron'\n":
+    labels:
+    - source: import { app } from 'electron'
+      style: primary
+      start: 0
+      end: 30
+    - source: "'electron'"
+      style: secondary
+      start: 20
+      end: 30
+  "import { readFileSync } from 'node:fs'\n":
+    labels:
+    - source: import { readFileSync } from 'node:fs'
+      style: primary
+      start: 0
+      end: 38
+    - source: "'node:fs'"
+      style: secondary
+      start: 29
+      end: 38
+  "setTimeout(flush, 10)\n":
+    labels:
+    - source: setTimeout(flush, 10)
+      style: primary
+      start: 0
+      end: 21
+    - source: setTimeout
+      style: secondary
+      start: 0
+      end: 10

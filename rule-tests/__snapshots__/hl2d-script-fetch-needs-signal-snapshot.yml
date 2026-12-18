@@ -1,0 +1,26 @@
+id: hl2d-script-fetch-needs-signal
+snapshots:
+  "const response = await fetch(url)\n":
+    labels:
+    - source: fetch(url)
+      style: primary
+      start: 23
+      end: 33
+  "const response = await fetch(url, { body: JSON.stringify({ signal: 1 }) })\n":
+    labels:
+    - source: "fetch(url, { body: JSON.stringify({ signal: 1 }) })"
+      style: primary
+      start: 23
+      end: 74
+  "const response = await fetch(url, { redirect: 'follow' })\n":
+    labels:
+    - source: "fetch(url, { redirect: 'follow' })"
+      style: primary
+      start: 23
+      end: 57
+  "const response = await fetch(url, {})\n":
+    labels:
+    - source: fetch(url, {})
+      style: primary
+      start: 23
+      end: 37

@@ -8,6 +8,9 @@ import type { AppMode } from './types'
 /** 第一句搶快：滿幾個中文字就切出（§1.7 手段 1）。 */
 export const FIRST_SENTENCE_MIN_CHARS = 12
 
+/** 一句最多幾個字；超過還沒有句末標點就找停頓處切開，避免翻譯輸出被截斷、久久沒有聲音。 */
+export const MAX_SEGMENT_CHARS = 80
+
 /** 翻譯一句的逾時（秒 → 毫秒）。逾時就放棄這句，不出聲（使用者 2026-12-17 確認）。 */
 export const TRANSLATE_TIMEOUT_MS = 8_000
 
@@ -26,17 +29,20 @@ export const FILLER_IDLE_MS = 800
  */
 export const FILLER_COOLDOWN_MS = 20_000
 
-/** VAD 偵測到持續人聲多久就觸發 Barge-in（毫秒，S7）。 */
-export const BARGE_IN_SPEECH_MS = 200
-
 /** 確認氣泡沒人回答多久就當拒絕（毫秒，使用者 2026-12-17 決定 2 分鐘）。 */
 export const APPROVAL_TIMEOUT_MS = 2 * 60 * 1000
 
 /** 閒置多久後重新預熱連線（毫秒，§1.7 手段 4）。 */
 export const PREWARM_IDLE_MS = 5 * 60 * 1000
 
+/** 距上次和 Hermes 對話多久就換新的 session（毫秒，使用者 2026-12-18 決定 6 小時）。 */
+export const SESSION_IDLE_MS = 6 * 60 * 60 * 1000
+
 /** R7 的首音延遲門檻（毫秒）。超過不放寬，回報各段耗時由使用者決定。 */
 export const FIRST_AUDIO_BUDGET_MS = 1_500
+
+/** log 檔保留幾天；啟動時刪掉更舊的（`src/main/logfile.ts`）。 */
+export const LOG_RETENTION_DAYS = 14
 
 /** 翻譯時帶進 user 訊息的前文句數上限（§1.4.1）。 */
 export const TRANSLATE_CONTEXT_SENTENCES = 3

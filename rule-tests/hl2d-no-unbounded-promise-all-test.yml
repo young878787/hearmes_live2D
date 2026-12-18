@@ -1,0 +1,17 @@
+id: hl2d-no-unbounded-promise-all
+valid:
+  - |
+    await Promise.all([loadVad(), loadAsr(), loadTurn()])
+  - |
+    await Promise.all(active.tasks)
+  - |
+    const names = items.map((item) => item.name)
+invalid:
+  - |
+    await Promise.all(names.map(async (name) => readFile(name)))
+  - |
+    const results = await Promise.allSettled(urls.map((url) => fetch(url)))
+  - |
+    await Promise.all([...sessions.values()].map(close))
+  - |
+    const all = Promise.all<string>(names.map<Promise<string>>((name) => read(name)))

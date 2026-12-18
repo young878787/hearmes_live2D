@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Hub } from '../../src/main/hub'
 import type { Logger } from '../../src/shared/log'
 import type { AppMode } from '../../src/shared/types'
-import { TurnTranscript, createUtilityBridge, needsSpace } from '../../src/main/voice/utility-bridge'
+import { TurnTranscript, createUtilityBridge } from '../../src/main/voice/utility-bridge'
 
 type Listener = (arg: never) => void
 
@@ -91,6 +91,7 @@ function createHarness(mode: AppMode = 'full') {
     scriptPath: '/tmp/out/main/utility.js',
     modelsRoot: '/tmp/models',
     log: silentLog,
+    systemLog: silentLog,
     hub,
     mode: () => mode,
     onSubmit: (text) => {
@@ -125,23 +126,6 @@ beforeEach(() => {
 })
 
 // ── 純函式 ────────────────────────────────────────────────
-
-describe('needsSpace', () => {
-  it('兩側都是中文就不補空白', () => {
-    expect(needsSpace('幫我查', '一下')).toBe(false)
-  })
-
-  it('有一邊是英文或數字才補空白', () => {
-    expect(needsSpace('查詢', 'GitHub')).toBe(true)
-    expect(needsSpace('版本', '3')).toBe(true)
-    expect(needsSpace('python', '的')).toBe(true)
-  })
-
-  it('任一邊是空字串就不補', () => {
-    expect(needsSpace('', '文字')).toBe(false)
-    expect(needsSpace('文字', '')).toBe(false)
-  })
-})
 
 describe('TurnTranscript', () => {
   it('同一輪的多句中文直接相連', () => {
@@ -304,6 +288,16 @@ describe('utility bridge', () => {
     expect(submitted).toEqual([])
   })
 
+  it('整輪只有語氣詞：不送 Hermes，畫面上的字清掉', () => {
+    const { bridge, sent, submitted, deliver } = createHarness()
+    bridge.start()
+    deliver({ type: 'asr:final', text: '嗯', segment: 0 })
+    deliver({ type: 'asr:final', text: '喔', segment: 1 })
+    deliver({ type: 'turn:complete', reason: 'too-short', probability: null })
+    expect(submitted).toEqual([])
+    expect(lastAsr(sent)).toEqual({ text: '', final: true })
+  })
+
   it('靜音待機模式不送 Hermes，只把辨識文字清空', () => {
     const { bridge, sent, submitted, deliver } = createHarness('muted')
     bridge.start()
@@ -329,7 +323,7 @@ describe('utility bridge', () => {
     expect(lastAsr(sent)).toEqual({ text: '你好', final: false })
   })
 
-  it('持續人聲觸發 Barge-in，但不動收音狀態', () => {
+  it('人聲有內容就觸發 Barge-in，但不動收音狀態', () => {
     const { bridge, sent, interrupted, deliver } = createHarness()
     bridge.start()
     deliver({ type: 'speech:sustained', atMs: 1000, speechMs: 200 })

@@ -29,6 +29,7 @@ npm run dev                      # 開透明視窗（需要 `.env` 完整，否�
 | `npm run dev` | 開發模式（electron-vite，含 HMR） |
 | `npm run build` | 建置 main／preload／renderer 到 `out/` |
 | `npm run typecheck` | 型別檢查（main／preload／renderer） |
+| `npm run lint` | ESLint（沒處理的 Promise、迴圈逐一 `await`） |
 | `npm test` | 純邏輯單元測試（vitest） |
 | `node scripts/fetch-assets.mjs` | 下載語音模型（`--check` 只檢查、`--only <項目>` 只下載指定項） |
 | `npm run gen:fillers` | 合成過場音到 `assets/fillers/`（需要 `.env` 的 `TTS_BASE_URL`） |

@@ -8,11 +8,15 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createLocalMcpTools, findTool } from '../../src/main/mcp/tools'
+import { createFakeAdapters, createFakeApproval, createLocalConfig } from './fakes'
 
 const electronMock = vi.hoisted(() => {
   const state = {
     clipboardText: '',
     written: [] as string[],
+    /** 設了就讓 `clipboard.writeText()` 失敗（Electron 45 回傳 Promise）。 */
+    writeError: null as Error | null,
     externalUrls: [] as string[],
     openedPaths: [] as string[],
     /** `openPath()` 的回傳值：空字串＝成功。 */
@@ -40,8 +44,10 @@ const electronMock = vi.hoisted(() => {
     state,
     electron: {
       clipboard: {
-        readText: () => state.clipboardText,
-        writeText: (text: string) => {
+        readText: async () => state.clipboardText,
+        writeText: async (text: string) => {
+          await Promise.resolve()
+          if (state.writeError !== null) throw state.writeError
           state.written.push(text)
           state.clipboardText = text
         }
@@ -82,6 +88,7 @@ const { state } = electronMock
 function resetState(): void {
   state.clipboardText = ''
   state.written.length = 0
+  state.writeError = null
   state.externalUrls.length = 0
   state.openedPaths.length = 0
   state.openPathResult = ''
@@ -126,6 +133,17 @@ describe('createClipboardAdapter', () => {
     await adapter.writeText('新的內容')
     expect(state.written).toEqual(['新的內容'])
     expect(await adapter.readText()).toBe('新的內容')
+  })
+
+  it('寫入失敗時工具不能回報成功', async () => {
+    state.writeError = new Error('剪貼簿被鎖住')
+    const tools = createLocalMcpTools({
+      config: createLocalConfig(),
+      adapters: { ...createFakeAdapters().adapters, clipboard: createClipboardAdapter() },
+      approval: createFakeApproval('approved').gate
+    })
+    // `createMcpServer` 會把擲出的錯誤轉成 `isError` 結果。
+    await expect(findTool(tools, 'local_set_clipboard').run({ text: '新的內容' })).rejects.toThrow('剪貼簿被鎖住')
   })
 })
 

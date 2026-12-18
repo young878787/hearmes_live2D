@@ -164,9 +164,13 @@ const player = createSpeechPlayer({
   },
   // 嘴型：播放中的 RMS（已平滑、已夾限 0～1）直接餵給模型參數。
   onMouth: (shape) => stage.setMouth(shape.open, shape.form),
-  onError: (error) => {
+  onError: (error, { epoch, seq }) => {
+    void window.hermes.reportPlaybackFailure({ epoch, seq, kind: 'error', message: error.message })
     // 單句失敗不中斷其他句：狀態列顯示原因，泡泡與後續語音照常。
     showError(`語音播放失敗：${error.message}`)
+  },
+  onStall: ({ epoch, seq }) => {
+    void window.hermes.reportPlaybackFailure({ epoch, seq, kind: 'stall', message: '' })
   }
 })
 

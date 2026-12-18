@@ -1,7 +1,7 @@
 /**
  * Barge-in 的 `epoch` 狀態機（計畫 §2.2、S7）。
  *
- * 規則：每當使用者開口（VAD 偵測到持續人聲超過 `BARGE_IN_SPEECH_MS`）或送出新訊息，`epoch` 就 +1；
+ * 規則：每當使用者開口（VAD 偵測到人聲且辨識出內容，ADR 0010）或送出新訊息，`epoch` 就 +1；
  * 任何帶舊 `epoch` 的封包（Hermes delta、翻譯結果、TTS wav）一律丟棄，不補播、不進播放佇列。
  *
  * 這個檔案是**純狀態機**：不碰網路、不碰播放、不 import electron。

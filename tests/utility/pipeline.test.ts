@@ -3,11 +3,12 @@
  *
  * 這是 S4／S5 的編排層，本身不做推論，所以全部依賴都塞假物件：
  * 不需要模型、不需要原生 addon、不需要 electron，時鐘也是注入的，
- * 因此「持續人聲滿 200ms 發一次 `speech:sustained`」這種時間條件可以精確驅動。
+ * 因此「2 秒沒變化就丟掉」這種時間條件可以精確驅動。
  *
  * 涵蓋重點：
- *   - 事件順序（`speech:start` → `speech:sustained` → `asr:partial` → `speech:end` → `asr:final`）；
- *   - Barge-in 觸發線（S7）：未滿門檻不發、每段只發一次、段結束後重新計；
+ *   - 事件順序（`speech:start` → `asr:partial` → `speech:sustained` → `speech:end` → `asr:final`）；
+ *   - Barge-in 觸發線：有語氣詞以外的字才發、每段只發一次；
+ *   - VAD 沒確認的辨識文字會過期；
  *   - 打斷與停止的狀態清除（舊文字不補送）；
  *   - 缺 VAD／缺 ASR 時降級而不是炸掉。
  */
@@ -94,6 +95,14 @@ class FakeDetector {
     this.calls.push(`segment:${Math.round(durationMs)}:${atMs}`)
   }
 
+  markSpeechActive(atMs?: number): void {
+    this.calls.push(`active:${atMs}`)
+  }
+
+  discardSpeechSegment(): void {
+    this.calls.push('discard')
+  }
+
   tick(): void {
     this.calls.push('tick')
   }
@@ -119,7 +128,7 @@ interface Harness {
   clock: { at: number }
 }
 
-function createHarness(options: { withVad?: boolean; withAsr?: boolean; sustainedSpeechMs?: number } = {}): Harness {
+function createHarness(options: { withVad?: boolean; withAsr?: boolean } = {}): Harness {
   const withVad = options.withVad ?? true
   const withAsr = options.withAsr ?? true
   const emitted: OutboundMessage[] = []
@@ -137,8 +146,7 @@ function createHarness(options: { withVad?: boolean; withAsr?: boolean; sustaine
     tail: new SlidingTail(128_000),
     detector: detector as unknown as TurnDetector,
     lastTurnMs: () => 12,
-    now: () => clock.at,
-    sustainedSpeechMs: options.sustainedSpeechMs ?? 200
+    now: () => clock.at
   })
 
   return {
@@ -198,99 +206,174 @@ describe('VoicePipeline：事件順序', () => {
   })
 })
 
-// ── Barge-in 觸發線（S7）──────────────────────────────────
+describe('VoicePipeline：輪次計時', () => {
+  it('VAD 偵測到人聲的每一塊都更新 detector', () => {
+    const h = createHarness()
+    h.vad.detected = true
+    h.pipeline.feed(chunk())
+    h.clock.at += 100
+    h.pipeline.feed(chunk())
+    h.vad.detected = false
+    h.clock.at += 100
+    h.pipeline.feed(chunk())
+    expect(h.detector.calls).toEqual(['start:1000', 'active:1100'])
+  })
+
+  it.each([
+    ['只有語氣詞', { text: '嗯，喔。', elapsedMs: 1, isFinal: true }],
+    ['辨識不出字', null]
+  ])('%s的段不算進計時', (_name, finalResult) => {
+    const h = createHarness()
+    h.asr!.finalResult = finalResult
+    h.vad.nextSegments = [{ start: 0, samples: new Float32Array(1600) }]
+    h.pipeline.feed(chunk())
+    expect(h.detector.calls).toEqual(['discard'])
+  })
+
+  it('語氣詞後面有內容就照常計時', () => {
+    const h = createHarness()
+    h.asr!.finalResult = { text: '嗯好', elapsedMs: 1, isFinal: true }
+    h.vad.nextSegments = [{ start: 0, samples: new Float32Array(1600) }]
+    h.pipeline.feed(chunk())
+    expect(h.detector.calls).toEqual(['segment:100:1000'])
+  })
+
+  it('沒有 ASR 時無從判斷內容，照常計時', () => {
+    const h = createHarness({ withAsr: false })
+    h.vad.nextSegments = [{ start: 0, samples: new Float32Array(1600) }]
+    h.pipeline.feed(chunk())
+    expect(h.detector.calls).toEqual(['segment:100:1000'])
+  })
+})
+
+// ── Barge-in 觸發線 ───────────────────────────────────────
+
+/** 部分辨識結果。 */
+function partial(text: string): AsrDecodeResult {
+  return { text, elapsedMs: 1, isFinal: false }
+}
 
 describe('VoicePipeline：speech:sustained', () => {
-  it('未滿 200ms 不發', () => {
+  it('只有人聲、沒有字：講再久也不發', () => {
     const h = createHarness()
     h.vad.detected = true
-    h.pipeline.feed(chunk()) // atMs 1000，speechMs 0
-    h.clock.at += 100
-    h.pipeline.feed(chunk()) // speechMs 100
-    expect(h.of('speech:sustained')).toEqual([])
-  })
-
-  it('滿 200ms 發一次，之後整段說話都不再發', () => {
-    const h = createHarness()
-    h.vad.detected = true
-    h.pipeline.feed(chunk()) // 1000
-    h.clock.at += 100
-    h.pipeline.feed(chunk()) // 1100：未滿
-    expect(h.of('speech:sustained')).toEqual([])
-
-    h.clock.at += 100
-    h.pipeline.feed(chunk()) // 1200：滿 200
-    h.clock.at += 100
-    h.pipeline.feed(chunk()) // 1300：已發過
-    h.clock.at += 1000
-    h.pipeline.feed(chunk()) // 2300：還是只發一次
-
-    expect(h.of('speech:sustained')).toEqual([{ type: 'speech:sustained', atMs: 1200, speechMs: 200 }])
-  })
-
-  it('門檻可以注入（測試用較小的值）', () => {
-    const h = createHarness({ sustainedSpeechMs: 50 })
-    h.vad.detected = true
-    h.pipeline.feed(chunk())
-    h.clock.at += 50
-    h.pipeline.feed(chunk())
-    expect(h.of('speech:sustained')).toHaveLength(1)
-  })
-
-  it('沒有偵測到人聲就永不發', () => {
-    const h = createHarness()
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 20; i += 1) {
       h.pipeline.feed(chunk())
       h.clock.at += 100
     }
     expect(h.of('speech:sustained')).toEqual([])
   })
 
-  it('一段結束就重新計，下一段可以再發一次', () => {
+  it('只有語氣詞：不發，出段時也不補發', () => {
     const h = createHarness()
     h.vad.detected = true
+    h.asr!.partials = [partial('嗯')]
+    h.asr!.finalResult = { text: '嗯嗯', elapsedMs: 1, isFinal: true }
     h.pipeline.feed(chunk())
-    h.clock.at += 200
-    h.pipeline.feed(chunk())
-    expect(h.of('speech:sustained')).toHaveLength(1)
-
-    // VAD 交出一段 → speaking 歸零，下一次偵測到說話時重新起算。
     h.vad.nextSegments = [{ start: 0, samples: new Float32Array(1600) }]
     h.pipeline.feed(chunk())
-    h.clock.at += 100
-    h.pipeline.feed(chunk())
-    expect(h.of('speech:sustained')).toHaveLength(1)
-
-    h.clock.at += 200
-    h.pipeline.feed(chunk())
-    expect(h.of('speech:sustained')).toHaveLength(2)
+    expect(h.of('speech:sustained')).toEqual([])
   })
 
-  it('bargeIn() 與 stop() 會清掉狀態，下一段重新計', () => {
+  it('人聲中出現內容就發一次，之後整段都不再發', () => {
+    const h = createHarness()
+    h.vad.detected = true
+    h.asr!.partials = [partial('嗯'), partial('嗯等'), partial('嗯等一下')]
+    h.pipeline.feed(chunk())
+    expect(h.of('speech:sustained')).toEqual([])
+    h.clock.at += 300
+    h.pipeline.feed(chunk())
+    h.clock.at += 300
+    h.pipeline.feed(chunk())
+    expect(h.of('speech:sustained')).toEqual([{ type: 'speech:sustained', atMs: 1300, speechMs: 300 }])
+  })
+
+  it('有字但 VAD 沒偵測到人聲：不發；VAD 確認後才發', () => {
+    const h = createHarness()
+    h.asr!.partials = [partial('等一下')]
+    h.pipeline.feed(chunk())
+    expect(h.of('speech:sustained')).toEqual([])
+    h.vad.detected = true
+    h.pipeline.feed(chunk())
+    expect(h.of('speech:sustained')).toHaveLength(1)
+  })
+
+  it('短詞到出段才有字：出段當下補發，而且在 asr:final 之前', () => {
     const h = createHarness()
     h.vad.detected = true
     h.pipeline.feed(chunk())
-    h.clock.at += 200
+    h.asr!.finalResult = { text: '停', elapsedMs: 1, isFinal: true }
+    h.vad.nextSegments = [{ start: 0, samples: new Float32Array(4800) }]
+    h.clock.at += 300
+    h.pipeline.feed(chunk())
+    expect(h.of('speech:sustained')).toEqual([{ type: 'speech:sustained', atMs: 1300, speechMs: 300 }])
+    const types = h.emitted.map((message) => message.type)
+    expect(types.indexOf('speech:sustained')).toBeLessThan(types.indexOf('asr:final'))
+  })
+
+  it('講話中已發過：出段不補發；下一段可以再發', () => {
+    const h = createHarness()
+    h.vad.detected = true
+    h.asr!.partials = [partial('等一下')]
+    h.pipeline.feed(chunk())
+    h.asr!.finalResult = { text: '等一下', elapsedMs: 1, isFinal: true }
+    h.vad.nextSegments = [{ start: 0, samples: new Float32Array(1600) }]
     h.pipeline.feed(chunk())
     expect(h.of('speech:sustained')).toHaveLength(1)
 
-    // `vad.reset()` 會把偵測狀態一併清掉，這裡重新打開代表「又開始說話」。
-    h.pipeline.bargeIn()
-    h.vad.detected = true
-    h.clock.at += 200
-    h.pipeline.feed(chunk())
-    h.clock.at += 200
     h.pipeline.feed(chunk())
     expect(h.of('speech:sustained')).toHaveLength(2)
   })
 
   it('缺 VAD 時不會發（沒有偵測來源）', () => {
     const h = createHarness({ withVad: false })
-    for (let i = 0; i < 5; i += 1) {
-      h.pipeline.feed(chunk())
-      h.clock.at += 100
-    }
+    h.asr!.partials = [partial('等一下')]
+    h.pipeline.feed(chunk())
     expect(h.of('speech:sustained')).toEqual([])
+  })
+})
+
+describe('VoicePipeline：VAD 沒確認的文字會過期', () => {
+  it('2 秒沒變化就丟掉並清空顯示，下一段只有新的字', () => {
+    const h = createHarness()
+    h.asr!.partials = [partial('好')]
+    h.pipeline.feed(chunk())
+    h.clock.at += 1900
+    h.pipeline.feed(chunk())
+    expect(h.asr!.discards).toBe(0)
+
+    h.asr!.partials = []
+    h.clock.at += 100
+    h.pipeline.feed(chunk())
+    expect(h.asr!.discards).toBe(1)
+    expect(h.of('asr:partial').at(-1)).toEqual({ type: 'asr:partial', text: '', segment: 0 })
+
+    h.pipeline.handleTurnEvent({ type: 'complete', reason: 'silence-timeout', probability: null })
+    expect(h.of('asr:final')).toEqual([])
+  })
+
+  it('文字還在變就重新計時', () => {
+    const h = createHarness()
+    h.asr!.partials = [partial('好')]
+    h.pipeline.feed(chunk())
+    h.clock.at += 1500
+    h.asr!.partials = [partial('好啊')]
+    h.pipeline.feed(chunk())
+    h.clock.at += 1500
+    h.pipeline.feed(chunk())
+    expect(h.asr!.discards).toBe(0)
+  })
+
+  it('VAD 已確認在講話，或缺 VAD 時不丟', () => {
+    for (const withVad of [true, false]) {
+      const h = createHarness({ withVad })
+      h.vad.detected = true
+      h.asr!.partials = [partial('好')]
+      h.pipeline.feed(chunk())
+      h.clock.at += 5000
+      h.pipeline.feed(chunk())
+      expect(h.asr!.discards).toBe(0)
+    }
   })
 })
 

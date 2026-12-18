@@ -65,9 +65,9 @@ export type OutboundMessage =
   /** VAD 偵測到開始說話。 */
   | { type: 'speech:start'; atMs: number }
   /**
-   * VAD 偵測到「持續人聲」超過 `BARGE_IN_SPEECH_MS`（200ms）。
+   * VAD 偵測到人聲，而且 ASR 辨識出語氣詞以外的字；`speechMs` 是從開口到現在多久。
    *
-   * 這是 Barge-in（S7）的觸發訊號：utility 只知道有沒有有人聲，**不知道**角色是不是正在講話，
+   * 這是 Barge-in（S7）的觸發訊號：utility 只知道有沒有人在講話，**不知道**角色是不是正在講話，
    * 所以它只回報事實，要不要打斷由 Main 決定（`speech.interrupt()` 在沒有進行中的輪次時是 no-op）。
    * 每段說話只發一次。
    */
