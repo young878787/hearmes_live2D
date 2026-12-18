@@ -94,6 +94,14 @@ class FakeDetector {
     this.calls.push(`segment:${Math.round(durationMs)}:${atMs}`)
   }
 
+  markSpeechActive(atMs?: number): void {
+    this.calls.push(`active:${atMs}`)
+  }
+
+  discardSpeechSegment(): void {
+    this.calls.push('discard')
+  }
+
   tick(): void {
     this.calls.push('tick')
   }
@@ -195,6 +203,46 @@ describe('VoicePipeline：事件順序', () => {
     const h = createHarness()
     h.pipeline.tick()
     expect(h.detector.calls).toEqual(['tick'])
+  })
+})
+
+describe('VoicePipeline：輪次計時', () => {
+  it('VAD 偵測到人聲的每一塊都更新 detector', () => {
+    const h = createHarness()
+    h.vad.detected = true
+    h.pipeline.feed(chunk())
+    h.clock.at += 100
+    h.pipeline.feed(chunk())
+    h.vad.detected = false
+    h.clock.at += 100
+    h.pipeline.feed(chunk())
+    expect(h.detector.calls).toEqual(['start:1000', 'active:1100'])
+  })
+
+  it.each([
+    ['只有語氣詞', { text: '嗯，喔。', elapsedMs: 1, isFinal: true }],
+    ['辨識不出字', null]
+  ])('%s的段不算進計時', (_name, finalResult) => {
+    const h = createHarness()
+    h.asr!.finalResult = finalResult
+    h.vad.nextSegments = [{ start: 0, samples: new Float32Array(1600) }]
+    h.pipeline.feed(chunk())
+    expect(h.detector.calls).toEqual(['discard'])
+  })
+
+  it('語氣詞後面有內容就照常計時', () => {
+    const h = createHarness()
+    h.asr!.finalResult = { text: '嗯好', elapsedMs: 1, isFinal: true }
+    h.vad.nextSegments = [{ start: 0, samples: new Float32Array(1600) }]
+    h.pipeline.feed(chunk())
+    expect(h.detector.calls).toEqual(['segment:100:1000'])
+  })
+
+  it('沒有 ASR 時無從判斷內容，照常計時', () => {
+    const h = createHarness({ withAsr: false })
+    h.vad.nextSegments = [{ start: 0, samples: new Float32Array(1600) }]
+    h.pipeline.feed(chunk())
+    expect(h.detector.calls).toEqual(['segment:100:1000'])
   })
 })
 

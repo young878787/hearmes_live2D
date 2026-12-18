@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Hub } from '../../src/main/hub'
 import type { Logger } from '../../src/shared/log'
 import type { AppMode } from '../../src/shared/types'
-import { TurnTranscript, createUtilityBridge, needsSpace } from '../../src/main/voice/utility-bridge'
+import { TurnTranscript, createUtilityBridge } from '../../src/main/voice/utility-bridge'
 
 type Listener = (arg: never) => void
 
@@ -126,23 +126,6 @@ beforeEach(() => {
 })
 
 // ── 純函式 ────────────────────────────────────────────────
-
-describe('needsSpace', () => {
-  it('兩側都是中文就不補空白', () => {
-    expect(needsSpace('幫我查', '一下')).toBe(false)
-  })
-
-  it('有一邊是英文或數字才補空白', () => {
-    expect(needsSpace('查詢', 'GitHub')).toBe(true)
-    expect(needsSpace('版本', '3')).toBe(true)
-    expect(needsSpace('python', '的')).toBe(true)
-  })
-
-  it('任一邊是空字串就不補', () => {
-    expect(needsSpace('', '文字')).toBe(false)
-    expect(needsSpace('文字', '')).toBe(false)
-  })
-})
 
 describe('TurnTranscript', () => {
   it('同一輪的多句中文直接相連', () => {

@@ -192,6 +192,20 @@ win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
 
 位置：[`src/main/window.ts`](../../src/main/window.ts)。`electron.d.ts` 的 `type` 只標成 `string`，要以實測為準：開著角色切到全螢幕 App，用 `CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly)` 確認 480×480 視窗在目前這一頁（完整指令見計畫 `2026-12-17-follow-current-space.md` §4）。擋：無（vitest 沒有 BrowserWindow，靠實機在場檢查）。
 
+### 13. 輪次判定：講話中要一直更新「最後在講話」的時間
+
+```ts
+// ❌ 只在開口與 VAD 出段時更新：長句沒有停頓就沒有段，
+//    講到一半靜音計時已經「超時」，11.6 秒的一句話被送出 3 次
+markSpeechStart(t) { if (this.listening) return; this.lastSpeechMs = t }
+
+// ✅ VAD 仍偵測到人聲的每一塊都更新；非同步探測回來時先確認沒有又開口、沒有換輪
+if (vad.isDetected()) detector.markSpeechActive(atMs)
+if (turn !== this.turn || activity !== this.activity) return
+```
+
+位置：[`src/utility/smart-turn.ts`](../../src/utility/smart-turn.ts)、[`src/utility/pipeline.ts`](../../src/utility/pipeline.ts)。擋：`tests/utility/smart-turn.test.ts`（A1～A5）。
+
 ## 共通教訓
 
 - **原生 addon／Electron API 的預設值與型別宣告不可信**：以實測為準，並把「取值」抽成純函式寫回歸測試（例 2、4、6）。

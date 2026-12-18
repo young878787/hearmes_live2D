@@ -107,6 +107,8 @@ flowchart TD
 - **pcm 是高頻路徑**（16k mono float32、`PCM_CHUNK_SAMPLES` 1600 取樣＝100ms、每秒 10 塊），走 `ipcMain.on` 不等回音；起停類（`voice:listen`／`voice:stop`）才用 `ipcMain.handle`。
 - **模型根目錄用 `HERMES_MODELS_ROOT` 環境變數傳**：utility 在模組載入階段就要解析路徑，不能等第一封訊息。
 - **一輪可能有好幾句** `asr:final`，`TurnTranscript` 串成整輪才送 Hermes；中文相連不補空白，摻到英數才補一個空白。
+- **講話途中不結算**：VAD 仍偵測到人聲的每一塊都呼叫 `detector.markSpeechActive`，靜音從最後一塊起算；Smart Turn 探測等結果時又開口或已換輪，結果作廢。
+- 靜音門檻：累計語音 < `TURN_MIN_SPEECH_MS`（400）不探測，靜音 `FALLBACK_SILENCE_MS`（1500）以 `too-short` 結算；其他情況最久等 `TURN_HARD_TIMEOUT_MS`（6000）。只有語氣詞（嗯、呃、啊、喔、哦、欸、唔）或沒有字的段（`spoken-text.hasWords`）不累計、也不重新起算靜音。
 - `cancelled`（打斷或停止）的輪次**不送 Hermes**，對齊紅線 6「打斷後舊 epoch 的封包一律丟棄」。
 - **Barge-in 只打斷輸出、不重置收音**：`speech:sustained` 只呼叫 `speech.interrupt()`，
   不送 `barge-in` 給 utility——否則會把使用者正在講的這句話一起丟掉。

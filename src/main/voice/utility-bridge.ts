@@ -23,6 +23,7 @@
 import { utilityProcess, type UtilityProcess } from 'electron'
 import { MODELS_ROOT_ENV } from '@shared/constants'
 import type { Logger } from '@shared/log'
+import { needsSpace } from '@shared/spoken-text'
 import type { AppMode } from '@shared/types'
 import { isOutboundMessage, readPcmChunk } from '@shared/utility-protocol'
 import type { OutboundMessage, TurnEndReason, UtilityReadiness } from '@shared/utility-protocol'
@@ -30,20 +31,6 @@ import type { Hub } from '../hub'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-/** 中英數字等「需要空白隔開」的字元。 */
-const WORD_CHAR = /[0-9A-Za-z]/
-
-/**
- * 兩段文字相連時要不要補空白：兩側都是中文就直接相連，有一邊是英文或數字才補空白。
- * 全用空白串接會把中文切碎（「幫我查 一下台北的天氣」），影響遠端斷句與翻譯品質。
- */
-export function needsSpace(before: string, after: string): boolean {
-  const head = before.charAt(before.length - 1)
-  const tail = after.charAt(0)
-  if (head === '' || tail === '') return false
-  return WORD_CHAR.test(head) || WORD_CHAR.test(tail)
 }
 
 /**

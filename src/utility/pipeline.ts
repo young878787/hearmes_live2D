@@ -8,11 +8,11 @@
  *
  * 時序（每個音訊塊）：
  *   1. 推進 `SlidingTail`（Smart Turn 只看最後 8 秒）。
- *   2. 餵 VAD；VAD 說「在說話」→ 發 `speech:start`、通知 TurnDetector。
+ *   2. 餵 VAD；VAD 說「在說話」→ 第一次發 `speech:start`，之後每塊都更新 TurnDetector 的靜音起點。
  *   3. 還在講且已滿 `sustainedSpeechMs` → 發一次 `speech:sustained`（Barge-in 觸發線，S7）。
  *   4. 餵 ASR 並嘗試解碼 → 文字有變化就發 `asr:partial`。
- *   5. VAD 交出一段完整語音 → 發 `speech:end`、讓 TurnDetector 記這段的長度、
- *      把 ASR 收尾成 `asr:final` 並附 RTF。
+ *   5. VAD 交出一段完整語音 → 發 `speech:end`、把 ASR 收尾成 `asr:final` 並附 RTF、
+ *      讓 TurnDetector 記這段的長度（只有語氣詞或沒有字的段不算）。
  *   6. `tick()` 時檢查靜音是否超過硬上限。
  *
  * 降級規則（缺模型時不炸，只降級並回報）：
@@ -24,6 +24,7 @@
 import { SAMPLE_RATE } from './constants'
 import { WINDOW_SAMPLES } from './mel'
 import type { AsrDecodeResult, AsrStats } from './asr'
+import { hasWords } from '@shared/spoken-text'
 import type { OutboundMessage } from '@shared/utility-protocol'
 import type { SlidingTail, TurnDetector, TurnEvent } from './smart-turn'
 import type { VadSegment } from './vad'
@@ -109,13 +110,17 @@ export class VoicePipeline {
       })
     }
 
-    // VAD 的 isDetected 是即時的，用它驅動輪次起點。
-    if (this.deps.vad?.isDetected() && !this.speaking) {
-      this.speaking = true
-      this.speechStartedAtMs = atMs
-      this.sustainedSent = false
-      this.deps.detector.markSpeechStart(atMs)
-      this.deps.emit({ type: 'speech:start', atMs })
+    // VAD 的 isDetected 是即時的，用它驅動輪次起點與靜音計時。
+    if (this.deps.vad?.isDetected()) {
+      if (this.speaking) {
+        this.deps.detector.markSpeechActive(atMs)
+      } else {
+        this.speaking = true
+        this.speechStartedAtMs = atMs
+        this.sustainedSent = false
+        this.deps.detector.markSpeechStart(atMs)
+        this.deps.emit({ type: 'speech:start', atMs })
+      }
     }
 
     this.maybeEmitSustained(atMs)
@@ -205,16 +210,20 @@ export class VoicePipeline {
     this.sustainedSent = false
     this.deps.emit({ type: 'speech:end', atMs, durationMs })
 
+    // 沒有 ASR 就無從判斷內容，一律當成有內容。
+    let counts = true
     if (this.deps.asr) {
       const final = this.deps.asr.finish()
       const stats = this.deps.asr.takeStats()
+      counts = hasWords(final?.text ?? '')
       if (final) {
         this.partialText = ''
         this.deps.emit({ type: 'asr:final', text: final.text, segment: 0 })
         this.emitMetrics(stats)
       }
     }
-    this.deps.detector.markSpeechSegment(durationMs, atMs)
+    if (counts) this.deps.detector.markSpeechSegment(durationMs, atMs)
+    else this.deps.detector.discardSpeechSegment()
   }
 
   private emitMetrics(stats: AsrStats): void {
