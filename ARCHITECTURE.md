@@ -39,7 +39,7 @@ Hermes SSE（中文串流）
               同時以「字數 ÷ 音長」打出中文泡泡
 ```
 
-任何一段失敗或逾時（8 秒）：這句不出聲，中文泡泡照樣顯示，直接下一句。
+任何一段失敗或逾時（8 秒）：這句不出聲，中文泡泡照樣顯示，直接下一句。TTS 逾時一次，這一輪後面的句子就不再合成，下一輪恢復。
 
 輸入（麥克風 → 一整輪文字）：
 
@@ -74,3 +74,4 @@ Renderer：getUserMedia（AEC3）→ AudioWorklet 切 100ms 塊（16k mono float
 - [0009](docs/decisions/0009-chat-bubble-and-log.md) 累加泡泡＋收合式紀錄，紀錄不存檔
 - [0010](docs/decisions/0010-barge-in-needs-words.md) 打斷要有人聲，而且辨識出語氣詞以外的字
 - [0011](docs/decisions/0011-hermes-session-reuse.md) 沿用同一個 Hermes session，閒置 6 小時才換新
+- [0012](docs/decisions/0012-concurrency-rules.md) 併發規則與 TTS 逾時後的處理

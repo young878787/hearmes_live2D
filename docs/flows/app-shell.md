@@ -28,7 +28,7 @@ flowchart TD
     McpStart -- "是" --> Run["✅ 等待使用者操作"]
 ```
 
-- log 在 `app.whenReady()` 之前就接上 `logs/`（`logfile.createLogFile`），啟動時先刪超過 `LOG_RETENTION_DAYS`（14）天的檔案；`.env` 有錯時等 log 寫完才 `app.exit(1)`。
+- log 在 `app.whenReady()` 之前就接上 `logs/`（`logfile.createLogFile`），啟動時先刪超過 `LOG_RETENTION_DAYS`（14）天的檔案；`.env` 有錯時等 log 寫完才 `app.exit(1)`。啟動途中其他地方擲錯也走同一個錯誤視窗，不會無聲卡住。
 - `env.loadConfig` 只做「載檔＋驗證」，驗證規則在 `src/shared/env-schema.ts` 的 `parseEnv`（純函式，有單元測試）。
 - `ipc.registerIpc` 之後：有語音軌就呼叫 `tts.warmup`（§1.7 連線預熱），並呼叫 `hermes.health`；視窗 `did-finish-load` 後補送 MCP 狀態，health 失敗送 `app:error`（載入前送的事件會被丟掉）。
 - 缺變數時**不啟動**，錯誤訊息要列出全部缺項。

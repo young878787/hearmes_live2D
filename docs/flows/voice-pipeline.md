@@ -21,16 +21,14 @@ flowchart TD
     Event -- "tool.started" --> Focus["✅ segmenter.flush ＋ hub.send app:cue：focus"]
     Event -- "approval.request" --> Approve["✅ hub.send app:approval"]
     Event -- "run.completed／run.failed" --> State["✅ hub.setRunState"]
-    Segment --> Pre{"preprocessZh 後還有字？"}
+    Segment --> Pre{"preprocessZh 後還有字，而且這一輪沒有 TTS 逾時？"}
     Pre -- "否（只剩標點）" --> Bubble["✅ hub.send chat:sentence（wav 為 null）"]
-    Pre -- "是" --> Muted{"這一輪已有 TTS 逾時？"}
-    Muted -- "是" --> Fallback
-    Muted -- "否" --> Translate["translate.translate：中→日＋標籤"]
+    Pre -- "否（已逾時）" --> Fallback
+    Pre -- "是" --> Translate["translate.translate：中→日＋標籤"]
     Translate -- "失敗或逾時" --> Fallback["⚠️ wav 為 null、fallback true，泡泡照樣顯示"]
     Translate -- "成功" --> Tts["tts.synthesize：irodori-tts"]
     Tts -- "失敗" --> Fallback
-    Tts -- "逾時" --> Mute["muteAfterTimeout：這一輪後面的句子不再合成"]
-    Mute --> Fallback
+    Tts -- "逾時，這一輪後面的句子也不再合成" --> Fallback
     Tts -- "成功" --> Queue[("播放佇列：依 seq 放連續前綴")]
     Fallback --> Queue
     Bubble --> Queue

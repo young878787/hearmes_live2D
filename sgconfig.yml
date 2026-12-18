@@ -6,7 +6,7 @@
 #
 # 專案規則慣例（2026-12-17，計畫 docs/plans/completed/2026-12-17-project-ast-grep-rules.md；理由見 docs/decisions/0002-project-ast-grep-rules.md）：
 # - 檔名與 id 用 `hl2d-` 前綴，直接放 rules/ 頂層（sync-lint.sh 只認頂層，子資料夾會讓同 id 覆蓋失效）。
-# - `language: typescript`，每條用 `files:` 限定範圍，並 `ignores` 掉 tests/（測試會故意寫出違規字串）。
+# - `src/` 的規則用 `language: typescript`，`scripts/*.mjs` 的用 `javascript`（docs/decisions/0012-concurrency-rules.md）；每條用 `files:` 限定範圍，並 `ignores` 掉 tests/（測試會故意寫出違規字串）。
 # - 一律 severity: error；note 寫為什麼、正確做法，以及對應的 docs/guides/pitfalls.md 條目或 AGENTS.md 紅線。
 # - 每條都要有 rule-tests/<id>-test.yml（valid／invalid），snapshot 用 `ast-grep test -U` 產生。
 ruleDirs:

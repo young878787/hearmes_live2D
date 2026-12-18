@@ -14,13 +14,18 @@
 
 ## 語音管線（[0007](../decisions/0007-japanese-voice-chinese-bubble.md)）
 
-- 網路請求一律有逾時；翻譯、TTS 各 8 秒，失敗只少那一句聲音。
+- 網路請求一律有逾時，涵蓋到內容讀完；翻譯、TTS 各 8 秒，失敗只少那一句聲音。
+- 有一句 TTS 逾時，這一輪後面的句子就不再合成、直接顯示泡泡，下一輪恢復；HTTP 錯誤與打斷不算。（[0012](../decisions/0012-concurrency-rules.md)）
 - 舊 `epoch` 的封包一律丟棄。
 - 過場音等上一條播完才排下一條。
 - 翻譯提示詞在 `prompts/zh-to-ja-voice.md`，依 `voice-tags.md`；改完跑 `npm run eval:translate`。
 - 管線數值的正本在 `src/shared/constants.ts`。
 - 打斷條件是「VAD 偵測到人聲，且 ASR 有語氣詞以外的字」；整輪只有語氣詞不送 Hermes。語氣詞清單的正本在 `src/shared/spoken-text.ts`。（[0010](../decisions/0010-barge-in-needs-words.md)）
 - 每輪都帶同一個 Hermes session id；只在重開 App 或閒置滿 6 小時換新（`src/main/hermes/session.ts`）。（[0011](../decisions/0011-hermes-session-reuse.md)）
+
+## 併發與排程（[0012](../decisions/0012-concurrency-rules.md)）
+
+- 規則、例外登記與依賴切分表在 [`concurrency.md`](concurrency.md)；寫 `async`、佇列、計時器、網路請求前先看。
 
 ## Log
 

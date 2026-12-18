@@ -1,6 +1,6 @@
 # 併發與排程規則：盤點現況並固化成 lint、測試與守則
 
-狀態：**進行中**。使用者 2026-12-18 確認：§3 的 Q1～Q4 全部照建議，在目前分支 `feat/turn-split-while-speaking` 上做；同日通知開工。來源：[`docs/ai-2.md`](../../ai-2.md)（下稱「手冊」）。
+狀態：**進行中**。使用者 2026-12-18 確認：§3 的 Q1～Q4 全部照建議，在目前分支 `feat/turn-split-while-speaking` 上做；同日通知開工。來源：[併發手冊](../../archive/2026-12-18-concurrency-handbook.md)（原 `docs/ai-2.md`，下稱「手冊」）。
 
 ## 0. 盤點結果
 

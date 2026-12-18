@@ -24,6 +24,7 @@
 | `9b6a556` | 之前的字黏在下一句前面 | ASR 聽得到 VAD 不認的聲音，沒有段可以收尾（例 14） | [`tests/utility/pipeline.test.ts`](../../tests/utility/pipeline.test.ts) |
 | `68f9343` | 某一句卡住後再也沒有聲音 | 播放器只靠 `onended` 前進 | [`tests/audio/playback.test.ts`](../../tests/audio/playback.test.ts) |
 | `e204d19` | 打斷後遠端 run 停不掉、佔住名額 | 打斷中止了 `POST /v1/runs`，拿不到 `run_id` | [`tests/voice/pipeline/remote-stop.test.ts`](../../tests/voice/pipeline/remote-stop.test.ts) |
+| `2ed8b00` | Hermes 卡住時按停止，狀態停在「停止中」回不來 | 逾時計時器收到標頭就清掉，內容沒送完會永遠等（例 15） | [`tests/hermes/client.test.ts`](../../tests/hermes/client.test.ts) |
 | （資產） | 模型算繪到一半拋 `reading '0'` | Cubism Core 6.x 與引擎不相容 | — |
 
 ## 錯誤寫法 → 正確寫法
@@ -221,6 +222,28 @@ if (!this.speaking && atMs - this.partialChangedAtMs >= UNCONFIRMED_TEXT_MS) asr
 ```
 
 位置：[`src/utility/pipeline.ts`](../../src/utility/pipeline.ts)。擋：`tests/utility/pipeline.test.ts`（VAD 沒確認的文字會過期）。
+
+### 15. 網路請求的逾時要涵蓋到內容讀完
+
+```ts
+// ❌ fetch 在收到標頭時就 resolve，計時器跟著清掉；伺服器不送完內容就永遠等下去
+try {
+  response = await fetch(url, { signal: controller.signal })
+} finally {
+  clearTimeout(timer)
+}
+const data = await response.json()
+
+// ✅ 內容讀完才清計時器；中止同一個 signal，讀到一半也會停
+try {
+  const response = await fetch(url, { signal: controller.signal })
+  return await response.json()
+} finally {
+  clearTimeout(timer)
+}
+```
+
+位置：[`src/main/hermes/client.ts`](../../src/main/hermes/client.ts) 的 `send`。測逾時要有「標頭到了、內容卡住」的案例，只測「完全沒回應」看不出來。擋：`tests/hermes/client.test.ts`。
 
 ## 共通教訓
 
