@@ -49,33 +49,35 @@ function isWavFile(name: string): boolean {
 export function createFillerLibrary(options: FillerLibraryOptions): FillerLibrary {
   const random = options.random ?? Math.random
   let tracks: FillerTrack[] = []
-  let loaded = false
+  /** 第一次讀檔的 Promise；讀到一半又被呼叫就等同一個。 */
+  let loading: Promise<FillerTrack[]> | null = null
   /** 上一次挑到的索引；下一次要避開，免得同一句連播。 */
   let lastIndex = -1
 
-  return {
-    async load(): Promise<FillerTrack[]> {
-      if (loaded) return tracks
-      loaded = true
-      try {
-        const names = (await readdir(options.dir)).filter(isWavFile).sort()
-        const read = await Promise.all(
-          names.map(async (name) => {
-            const wav = toArrayBuffer(await readFile(path.join(options.dir, name)))
-            return { name, wav, durationMs: parseWav(wav).durationMs }
-          })
-        )
-        tracks = read
-        options.log.info('載入過場音', { count: tracks.length, dir: options.dir })
-      } catch (error) {
-        // 資料夾不存在是正常情況（還沒跑過 gen:fillers）：只記一筆，不影響其他功能。
-        tracks = []
-        options.log.info('沒有過場音（先跑 npm run gen:fillers）', {
-          dir: options.dir,
-          message: error instanceof Error ? error.message : String(error)
+  async function readAll(): Promise<FillerTrack[]> {
+    try {
+      const names = (await readdir(options.dir)).filter(isWavFile).sort()
+      tracks = await Promise.all(
+        names.map(async (name) => {
+          const wav = toArrayBuffer(await readFile(path.join(options.dir, name)))
+          return { name, wav, durationMs: parseWav(wav).durationMs }
         })
-      }
-      return tracks
+      )
+      options.log.info('載入過場音', { count: tracks.length, dir: options.dir })
+    } catch (error) {
+      // 資料夾不存在是正常情況（還沒跑過 gen:fillers）：只記一筆，不影響其他功能。
+      options.log.info('沒有過場音（先跑 npm run gen:fillers）', {
+        dir: options.dir,
+        message: error instanceof Error ? error.message : String(error)
+      })
+    }
+    return tracks
+  }
+
+  return {
+    load(): Promise<FillerTrack[]> {
+      loading ??= readAll()
+      return loading
     },
 
     pick(): FillerTrack | null {

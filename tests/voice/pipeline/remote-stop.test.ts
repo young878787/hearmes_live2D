@@ -1,6 +1,7 @@
 /** 作廢的那一輪一定要請遠端停，而且只請一次（包含還沒拿到 run id 就被打斷的）。 */
 
 import { describe, expect, it } from 'vitest'
+import { createRunsClient } from '../../../src/main/hermes/client'
 import { createHarness, delta, flush } from './fakes'
 
 /** `POST /v1/runs` 還沒回應的一輪。 */
@@ -65,5 +66,29 @@ describe('語音管線：請遠端停止', () => {
     await flush(30)
     h.pipeline.interrupt()
     expect(h.hermes.stopCalls).toEqual([])
+  })
+
+  it('建立 run 的回應內容卡住時按停止：時限到就離開「停止中」', async () => {
+    const hermes = createRunsClient(
+      { baseUrl: 'http://hermes.test', apiKey: 'k' },
+      {
+        timeouts: { startMs: 30 },
+        fetch: async (_url, init) => {
+          const stuck = (): Promise<never> =>
+            new Promise((_resolve, reject) => {
+              init.signal?.addEventListener('abort', () => reject(new Error('AbortError')), { once: true })
+            })
+          return { status: 202, ok: true, json: stuck, text: stuck, body: null }
+        }
+      }
+    )
+    const h = createHarness({ hermes })
+    const turn = h.pipeline.sendText('查天氣')
+    await flush()
+    await h.pipeline.stop()
+    expect(h.sink.states.at(-1)).toBe('stopping')
+
+    await turn
+    expect(h.sink.states.at(-1)).toBe('error')
   })
 })

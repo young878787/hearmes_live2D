@@ -53,7 +53,7 @@ export function createClipboardAdapter(): ClipboardAdapter {
       return clipboard.readText()
     },
     async writeText(text) {
-      clipboard.writeText(text)
+      await clipboard.writeText(text)
     }
   }
 }

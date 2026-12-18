@@ -10,7 +10,8 @@
  *
  * 設計重點：
  * - **可測試**：`fetch` 與計時器都可注入，測試不打真實網路、不讀 `.env`。
- * - **每個請求都有逾時**：串流另有「首字逾時」與「事件空檔逾時」；逾時一律用 `AbortController` 中止。
+ * - **每個請求都有逾時**：從送出算到內容讀完，不是收到標頭就算數；串流另有「首字逾時」與「事件空檔逾時」；
+ *   逾時一律用 `AbortController` 中止。
  * - **連線重用**：直接用執行環境的 `fetch`（Node／Electron 的 undici 自帶 keep-alive 連線池），
  *   因此每個回應都必須讀完或取消，連線才回得了池子。
  * - **錯誤分類**：401／403 → `auth`；429 → `rate-limit`；5xx → `server`；其餘 4xx → `bad-request`；
@@ -316,32 +317,34 @@ class RunsClientImpl implements RunsClient {
   }
 
   /**
-   * 發一個有逾時的請求。逾時到點就用 AbortController 中止連線。
-   * `timedOut` 由呼叫端讀，用來區分「自己逾時」與「連線斷了」。
+   * 發一個有逾時的請求，並用 `read` 把回應讀完。逾時到點就用 AbortController 中止連線。
+   * 計時器要涵蓋 `read`：伺服器可能回了標頭卻一直不送完內容。
    */
-  private async send(
+  private async send<T>(
     method: string,
     path: string,
     timeoutMs: number,
-    init: { body?: string; headers?: Record<string, string>; signal?: AbortSignal; timedOut: { value: boolean } }
-  ): Promise<FetchResponse> {
+    init: { body?: string; headers?: Record<string, string>; signal?: AbortSignal },
+    read: (response: FetchResponse) => Promise<T>
+  ): Promise<T> {
     const link = linkSignal(init.signal)
+    let timedOut = false
     const handle = this.clock.setTimer(() => {
-      init.timedOut.value = true
+      timedOut = true
       link.controller.abort()
     }, timeoutMs)
     try {
-      return await this.doFetch(this.url(path), {
+      const response = await this.doFetch(this.url(path), {
         method,
         headers: { ...this.authHeaders(), ...init.headers },
         body: init.body,
         signal: link.controller.signal
       })
+      return await read(response)
     } catch (error) {
-      throw classifyTransport(error, `${method} ${path}`, {
-        timedOut: init.timedOut.value,
-        aborted: link.isAborted()
-      })
+      // `read` 已經分類好的（HTTP 狀態、內容不對）照原樣往上丟。
+      if (error instanceof HermesError) throw error
+      throw classifyTransport(error, `${method} ${path}`, { timedOut, aborted: link.isAborted() })
     } finally {
       this.clock.clearTimer(handle)
       link.dispose()
@@ -370,21 +373,22 @@ class RunsClientImpl implements RunsClient {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' }
     if (options.idempotencyKey !== undefined) headers['Idempotency-Key'] = options.idempotencyKey
 
-    const timedOut = { value: false }
-    const response = await this.send('POST', '/v1/runs', this.timeouts.startMs, {
-      body: JSON.stringify(body),
-      headers,
-      signal: options.signal,
-      timedOut
-    })
-    await this.assertOk(response, 'POST /v1/runs')
-
-    let parsed: unknown
-    try {
-      parsed = await response.json()
-    } catch {
-      throw new HermesError('invalid', 'Hermes 建立 run 的回應不是 JSON')
-    }
+    const parsed = await this.send(
+      'POST',
+      '/v1/runs',
+      this.timeouts.startMs,
+      { body: JSON.stringify(body), headers, signal: options.signal },
+      async (response) => {
+        await this.assertOk(response, 'POST /v1/runs')
+        try {
+          return await response.json()
+        } catch (error) {
+          // 讀到一半逾時或斷線不是內容的問題，交給 `send` 分類。
+          if (!(error instanceof SyntaxError)) throw error
+          throw new HermesError('invalid', 'Hermes 建立 run 的回應不是 JSON')
+        }
+      }
+    )
     if (parsed === null || typeof parsed !== 'object') {
       throw new HermesError('invalid', 'Hermes 建立 run 的回應內容不是物件')
     }
@@ -429,7 +433,9 @@ class RunsClientImpl implements RunsClient {
           headers: { ...this.authHeaders(), Accept: 'text/event-stream' },
           signal: link.controller.signal
         })
+        await this.assertOk(response, `GET ${path}`)
       } catch (error) {
+        if (error instanceof HermesError) throw error
         throw classifyTransport(error, `GET ${path}`, {
           timedOut: timedOutPhase === 'connect',
           aborted: link.isAborted()
@@ -437,7 +443,6 @@ class RunsClientImpl implements RunsClient {
       } finally {
         this.clock.clearTimer(handle)
       }
-      await this.assertOk(response, `GET ${path}`)
       if (response.body === null) {
         throw new HermesError('invalid', `Hermes 的事件串流沒有內容（HTTP ${response.status}）`)
       }
@@ -468,7 +473,9 @@ class RunsClientImpl implements RunsClient {
     } catch (error) {
       // 逾時：要讓呼叫端知道，所以擲錯。注意逾時中止的是自己的 controller，
       // 呼叫端的 signal 沒有中止，所以必須先看 timedOutPhase 再看 isAborted。
-      if (timedOutPhase !== null) {
+      // 已經拿到 HTTP 錯誤、只是錯誤內容沒讀完的，狀態碼比「逾時」有用，照原樣往上丟。
+      const gotStatus = error instanceof HermesError && error.status !== null
+      if (timedOutPhase !== null && !gotStatus) {
         const budget = timedOutPhase === 'connect' ? this.timeouts.connectMs : this.timeouts.idleMs
         throw new HermesError('timeout', `GET ${path} 逾時（${timedOutPhase}，${budget}ms 沒有回應）`)
       }
@@ -499,14 +506,17 @@ class RunsClientImpl implements RunsClient {
   }
 
   async stop(runId: string): Promise<void> {
-    const timedOut = { value: false }
-    const response = await this.send('POST', `/v1/runs/${encodeURIComponent(runId)}/stop`, this.timeouts.controlMs, {
-      headers: { Accept: 'application/json' },
-      timedOut
-    })
-    await this.assertOk(response, 'stop')
-    // 讀完後連線才會回池。
-    await response.text().catch(() => '')
+    await this.send(
+      'POST',
+      `/v1/runs/${encodeURIComponent(runId)}/stop`,
+      this.timeouts.controlMs,
+      { headers: { Accept: 'application/json' } },
+      async (response) => {
+        await this.assertOk(response, 'stop')
+        // 讀完後連線才會回池；內容用不到，2xx 就是收下了。
+        await response.text().catch(() => '')
+      }
+    )
   }
 
   async approve(
@@ -519,24 +529,27 @@ class RunsClientImpl implements RunsClient {
     if (options.executionGeneration !== undefined) body.execution_generation = options.executionGeneration
     if (options.resolveAll === true) body.resolve_all = true
 
-    const timedOut = { value: false }
-    const response = await this.send('POST', `/v1/runs/${encodeURIComponent(runId)}/approval`, this.timeouts.controlMs, {
-      body: JSON.stringify(body),
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      timedOut
-    })
-    await this.assertOk(response, 'approval')
-    await response.text().catch(() => '')
+    await this.send(
+      'POST',
+      `/v1/runs/${encodeURIComponent(runId)}/approval`,
+      this.timeouts.controlMs,
+      { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', Accept: 'application/json' } },
+      async (response) => {
+        await this.assertOk(response, 'approval')
+        await response.text().catch(() => '')
+      }
+    )
   }
 
   async health(): Promise<RunsHealth> {
-    const timedOut = { value: false }
     try {
-      const response = await this.send('GET', '/health', this.timeouts.controlMs, {
-        headers: { Accept: 'application/json' },
-        timedOut
-      })
-      const text = await response.text()
+      const { response, text } = await this.send(
+        'GET',
+        '/health',
+        this.timeouts.controlMs,
+        { headers: { Accept: 'application/json' } },
+        async (received) => ({ response: received, text: await received.text() })
+      )
       if (!response.ok) {
         return { ok: false, status: null, detail: `${statusLabel(response.status)}（HTTP ${response.status}）` }
       }

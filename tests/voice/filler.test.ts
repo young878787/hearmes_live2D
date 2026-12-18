@@ -41,4 +41,13 @@ describe('過場音庫', () => {
     expect(library.pick()?.name).toBe('only.wav')
     expect(library.pick()?.name).toBe('only.wav')
   })
+
+  it('第一次讀檔途中再被呼叫：等同一次讀取，兩邊拿到一樣的清單', async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'fillers-'))
+    for (const name of ['a.wav', 'b.wav']) await writeFile(path.join(dir, name), new Uint8Array(buildWav()))
+    const library = createFillerLibrary({ dir, log: silent })
+    const [first, second] = await Promise.all([library.load(), library.load()])
+    expect(first.map((track) => track.name)).toEqual(['a.wav', 'b.wav'])
+    expect(second).toEqual(first)
+  })
 })

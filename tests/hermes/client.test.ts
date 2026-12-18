@@ -7,6 +7,7 @@ import {
   type FetchInit,
   type FetchResponse,
   type HermesFetch,
+  type RunsClient,
   type TimerClock,
   type TimerHandle
 } from '../../src/main/hermes/client'
@@ -429,6 +430,57 @@ describe('createRunsClient：逾時', () => {
     const [handle] = timers.keys()
     fire(handle)
     await expect(promise).rejects.toMatchObject({ kind: 'timeout' })
+  })
+
+  /** 標頭到了、內容卻一直沒送完；只有請求被中止時才失敗（真的 fetch 也是這樣）。 */
+  function stuckBody(status: number, signal?: AbortSignal): FetchResponse {
+    const stuck = (): Promise<never> =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('AbortError')), { once: true })
+      })
+    return { status, ok: status >= 200 && status < 300, json: stuck, text: stuck, body: null }
+  }
+
+  /** 送出請求、等標頭到了再讓計時器到點，回傳請求的結局。 */
+  async function settleStuckBody(status: number, act: (client: RunsClient) => Promise<unknown>): Promise<unknown> {
+    const { clock, timers, fire } = manualClock()
+    const { fetch } = routeFetch((call) => stuckBody(status, call.init.signal))
+    const pending = act(createRunsClient(CONFIG, { fetch, clock })).catch((error: unknown) => error)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(timers.size).toBe(1)
+    const [handle] = timers.keys()
+    fire(handle)
+    const result = await pending
+    expect(timers.size).toBe(0)
+    return result
+  }
+
+  it('建立 run 只收到標頭、內容卡住 → timeout', async () => {
+    const error = await settleStuckBody(202, (client) => client.startRun('hi'))
+    expect(error).toMatchObject({ kind: 'timeout' })
+  })
+
+  it('health 的內容卡住：時限到就回報逾時', async () => {
+    const health = await settleStuckBody(200, (client) => client.health())
+    expect(health).toEqual({ ok: false, status: null, detail: expect.stringContaining('逾時') })
+  })
+
+  it.each([
+    ['stop', (client: RunsClient) => client.stop('run_1')],
+    ['approve', (client: RunsClient) => client.approve('run_1', 'prompt_9', 'once')]
+  ])('%s 的內容卡住：2xx 就是收下了，時限到就結束、不算失敗', async (_name, act) => {
+    await expect(settleStuckBody(200, act)).resolves.toBeUndefined()
+  })
+
+  it.each([
+    ['startRun', (client: RunsClient) => client.startRun('hi')],
+    ['stop', (client: RunsClient) => client.stop('run_1')],
+    ['approve', (client: RunsClient) => client.approve('run_1', 'prompt_9', 'once')],
+    ['events', (client: RunsClient) => collect(client.events('run_1'))]
+  ])('%s 收到非 2xx、錯誤內容卡住：時限到照 HTTP 狀態回報', async (_name, act) => {
+    const error = await settleStuckBody(503, act)
+    expect(error).toMatchObject({ kind: 'server', status: 503 })
   })
 
   it('事件串流拿不到回應標頭 → connect 逾時', async () => {
