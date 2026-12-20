@@ -93,9 +93,32 @@ describe('parseRunsEvent', () => {
     expect(event).toMatchObject({
       type: 'approval.request',
       requestId: 'p1',
+      executionGeneration: null,
       title: 'rm -rf /tmp/x',
       detail: '要刪除檔案',
       choices: ['once', 'deny']
+    })
+  })
+
+  it('approval.request：/v1/runs 用 prompt_id 帶 id，並附 execution_generation', () => {
+    const event = parseRunsEvent(
+      frame({
+        event: 'approval.request',
+        run_id: 'run_1',
+        kind: 'approval',
+        prompt_id: 'p1',
+        execution_generation: 3,
+        command: 'execute_code',
+        description: '要執行程式碼',
+        choices: ['once', 'deny', 'session', 'always']
+      })
+    )
+    expect(event).toMatchObject({
+      type: 'approval.request',
+      requestId: 'p1',
+      executionGeneration: 3,
+      title: 'execute_code',
+      detail: '要執行程式碼'
     })
   })
 

@@ -19,7 +19,10 @@ flowchart TD
     Voice -- "否" --> Delta["✅ hub.send chat:delta（中文泡泡）"]
     Voice -- "是" --> Segment["segmenter.push 切句 → processSegment 逐句處理"]
     Event -- "tool.started" --> Focus["✅ segmenter.flush ＋ hub.send app:cue：focus"]
-    Event -- "approval.request" --> Approve["✅ hub.send app:approval"]
+    Event -- "approval.request" --> HasId{"有 request_id 或 prompt_id？"}
+    HasId -- "否" --> Ignore["⏭️ 記 WARN 後忽略"]
+    HasId -- "是" --> Approve["✅ hub.send app:approval"]
+    Approve --> Answer["ipc：app:respond-approval → hermes.approve：POST /v1/runs/{id}/approval"]
     Event -- "run.completed／run.failed" --> State["✅ hub.setRunState"]
     Segment --> Pre{"preprocessZh 後還有字，而且這一輪沒有 TTS 逾時？"}
     Pre -- "否（只剩標點）" --> Bubble["✅ hub.send chat:sentence（wav 為 null）"]
@@ -40,6 +43,7 @@ flowchart TD
 - 斷句器逐字吃 delta，句末（。！？；～、換行、中文字後的半形 `.!?`）一定切、停頓標點（，、）只在搶快時切；`MAX_SEGMENT_CHARS`（80）字內沒有句末，就切在最近的 `，、`；字數切點**只看切點左邊一字**，避免切斷單字，也保證「逐字餵入＝整段餵入」。
 - 翻譯的 user 訊息帶**已翻譯的前文**（§1.4.1），所以後面的句子知道前面講了什麼。
 - `tool.started` 時先 `segmenter.flush()`：工具可能跑很久，還沒湊成一句的字先送出去。
+- `approval.request` 的 id 在 `/v1/runs` 串流裡叫 `prompt_id`；回答時放進 `request_id`，並原樣帶回 `execution_generation`，少了遠端會拒絕。
 - 翻譯回 `finish_reason=length`（輸出撞到 `max_tokens`）記 WARN：那一句後半段不會有聲音。
 - 事件串流結束且**每一句都送出後**，才 `hub.send app:cue`：`idle`；太早送會被晚到的情緒 cue 蓋掉。
 - 距離上次用到 TTS 超過 `PREWARM_IDLE_MS`（5 分鐘）時，開新一輪會同時呼叫 `tts.warmup`；要排在清掉上一輪（`abortAll`）之後。

@@ -135,6 +135,7 @@ interface ActiveRun {
 interface PendingApproval {
   runId: string
   requestId: string
+  executionGeneration: number | null
 }
 
 function errorMessage(error: unknown): string {
@@ -454,10 +455,14 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
       case 'approval.request': {
         const event = known<'approval.request'>(raw)
         if (event.requestId === null) {
-          log.warn('Hermes 核准要求沒有 request_id，忽略', { epoch: active.epoch })
+          log.warn('Hermes 核准要求沒有 request_id／prompt_id，忽略', { epoch: active.epoch })
           return
         }
-        approvals.set(event.requestId, { runId: active.runId ?? '', requestId: event.requestId })
+        approvals.set(event.requestId, {
+          runId: active.runId ?? '',
+          requestId: event.requestId,
+          executionGeneration: event.executionGeneration
+        })
         sink.send('app:approval', {
           id: event.requestId,
           source: 'hermes',
@@ -667,8 +672,9 @@ export function createSpeechPipeline(options: SpeechPipelineOptions): SpeechPipe
     if (pending === undefined) return false
     approvals.delete(id)
     const choice = approved ? 'once' : 'deny'
+    const { executionGeneration } = pending
     void hermes
-      .approve(pending.runId, pending.requestId, choice)
+      .approve(pending.runId, pending.requestId, choice, executionGeneration === null ? {} : { executionGeneration })
       .catch((error: unknown) => {
         log.warn('回答 Hermes 核准失敗', { id, message: errorMessage(error) })
       })

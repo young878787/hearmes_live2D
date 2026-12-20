@@ -3,7 +3,7 @@
 import type { RendererEventMap, RendererEventName, SentencePayload } from '../../../src/shared/ipc'
 import type { Logger } from '../../../src/shared/log'
 import type { RunState, TranslateResult } from '../../../src/shared/types'
-import type { RunOptions, RunsClient } from '../../../src/main/hermes/client'
+import type { ApprovalOptions, RunOptions, RunsClient } from '../../../src/main/hermes/client'
 import type { RunsEvent } from '../../../src/main/hermes/events'
 import { createSessionManager } from '../../../src/main/hermes/session'
 import type { TtsClient, TtsSynthesisRequest } from '../../../src/main/tts/client'
@@ -59,20 +59,20 @@ export interface FakeHermes {
   stopCalls: string[]
   /** 設成 promise 就擋住 `POST /v1/runs` 的回應，直到它 resolve。 */
   startGate: Promise<void> | null
-  approveCalls: Array<{ runId: string; requestId: string; choice: string }>
+  approveCalls: Array<{ runId: string; requestId: string; choice: string; options?: ApprovalOptions }>
 }
 
 export function createFakeHermes(): FakeHermes {
   const streams: FakeStream[] = []
   const runs: FakeHermes['runs'] = []
   const stopCalls: string[] = []
-  const approveCalls: Array<{ runId: string; requestId: string; choice: string }> = []
+  const approveCalls: FakeHermes['approveCalls'] = []
   const client = {
     stop: async (runId: string) => {
       stopCalls.push(runId)
     },
-    approve: async (runId: string, requestId: string, choice: string) => {
-      approveCalls.push({ runId, requestId, choice })
+    approve: async (runId: string, requestId: string, choice: string, options?: ApprovalOptions) => {
+      approveCalls.push({ runId, requestId, choice, options })
     },
     run: async function* (text: string, options: RunOptions = {}): AsyncGenerator<RunsEvent> {
       runs.push({ text, options })

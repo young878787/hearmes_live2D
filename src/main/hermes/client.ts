@@ -176,7 +176,7 @@ export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny'
 
 /** 回答確認要求的選項。 */
 export interface ApprovalOptions {
-  /** `GET /v1/runs/{id}` 的 `execution_generation`；有就必須原樣帶回。 */
+  /** `approval.request` 事件的 `execution_generation`；有就必須原樣帶回。 */
   executionGeneration?: number
   /** 一次解決同一段等待裡的全部要求。 */
   resolveAll?: boolean

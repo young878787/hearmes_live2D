@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PlaybackStartReport } from '../../../src/shared/ipc'
 import { FILLER_COOLDOWN_MS, PREWARM_IDLE_MS } from '../../../src/shared/constants'
-import type { RunsEvent } from '../../../src/main/hermes/events'
+import { parseRunsEvent, type RunsEvent } from '../../../src/main/hermes/events'
 import { createSessionManager } from '../../../src/main/hermes/session'
 import type { FillerTrack } from '../../../src/main/voice/filler'
 import { createSpeechPipeline } from '../../../src/main/voice/pipeline'
@@ -236,6 +236,7 @@ describe('語音管線：Hermes 事件', () => {
       timestamp: null,
       raw: {},
       requestId: 'req-1',
+      executionGeneration: null,
       title: '寫檔',
       detail: 'a.txt',
       choices: ['once', 'deny']
@@ -247,11 +248,41 @@ describe('語音管線：Hermes 事件', () => {
 
     expect(pipeline.resolveApproval('req-1', true)).toBe(true)
     await flush(30)
-    expect(hermes.approveCalls).toEqual([{ runId: 'run-1', requestId: 'req-1', choice: 'once' }])
+    expect(hermes.approveCalls).toEqual([{ runId: 'run-1', requestId: 'req-1', choice: 'once', options: {} }])
 
     // 同一筆不能回答兩次，不存在的 id 回 false。
     expect(pipeline.resolveApproval('req-1', true)).toBe(false)
     expect(pipeline.resolveApproval('不存在', false)).toBe(false)
+  })
+
+  it('遠端 /v1/runs 的核准事件（prompt_id＋execution_generation）會跳氣泡，回答時帶回 generation', async () => {
+    const { pipeline, sink, hermes } = createHarness()
+
+    void pipeline.sendText('幫我跑程式。')
+    await flush()
+    const event = parseRunsEvent(
+      JSON.stringify({
+        event: 'approval.request',
+        run_id: 'run-1',
+        kind: 'approval',
+        prompt_id: 'p-1',
+        execution_generation: 3,
+        command: 'execute_code',
+        description: '要執行程式碼',
+        choices: ['once', 'deny']
+      })
+    )
+    if (event === null) throw new Error('事件解析失敗')
+    hermes.streams[0].push(event)
+    await flush(30)
+
+    expect(pick(sink, 'app:approval')[0]).toMatchObject({ id: 'p-1', source: 'hermes', title: 'execute_code' })
+    expect(pipeline.resolveApproval('p-1', false)).toBe(true)
+    await flush(30)
+    expect(hermes.approveCalls).toEqual([
+      { runId: 'run-1', requestId: 'p-1', choice: 'deny', options: { executionGeneration: 3 } }
+    ])
+    hermes.streams[0].end()
   })
 })
 

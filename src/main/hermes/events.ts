@@ -73,8 +73,10 @@ export interface ToolCompletedEvent extends RunsEventEnvelope {
 /** Hermes 要人確認（例如被核准政策擋下的工具）。title／detail 是從 `command`／`description` 盡量取的。 */
 export interface ApprovalRequestEvent extends RunsEventEnvelope {
   type: 'approval.request'
-  /** 回答時要帶回的 `request_id`；缺值是 null。 */
+  /** 回答時要放進 `request_id` 的值；wire 上叫 `request_id` 或 `prompt_id`（`/v1/runs` 送後者），都沒有是 null。 */
   requestId: string | null
+  /** 有帶的話，回答時必須原樣帶回，否則遠端會拒絕；缺值是 null。 */
+  executionGeneration: number | null
   title: string
   detail: string
   /** 可以回答的選項（`once`／`session`／`always`／`deny`），伺服器沒帶時是空陣列。 */
@@ -183,7 +185,8 @@ export function parseRunsEvent(data: string): RunsEvent | null {
       return {
         ...envelope,
         type: name,
-        requestId: asString(payload.request_id),
+        requestId: asString(payload.request_id) ?? asString(payload.prompt_id),
+        executionGeneration: asNumber(payload.execution_generation),
         title: asString(payload.command) ?? asString(payload.tool) ?? 'Hermes 需要確認',
         detail: asString(payload.description) ?? '',
         choices: asStringList(payload.choices)
